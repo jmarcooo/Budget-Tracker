@@ -50,6 +50,7 @@ const PRIORITY_LABELS = {
 // Pure in-memory state factory (blank on load / refresh)
 function createInitialState() {
   return {
+    activeUser: null, // 'marco' | 'chai' | null
     accounts: [],
     selectedAccountId: 'all',
     transactions: [],
@@ -70,6 +71,88 @@ function createInitialState() {
 
 let state = createInitialState();
 let toastTimer = null;
+
+// ============================================================================
+// Active User Selection & Header Profile
+// ============================================================================
+
+function openUserPicker(allowClose = false) {
+  const overlay = document.getElementById('user-picker-overlay');
+  const closeBtn = document.getElementById('user-picker-close-btn');
+  const heading = document.getElementById('user-picker-heading');
+  const subtext = document.getElementById('user-picker-subtext');
+  if (!overlay) return;
+
+  const canClose = allowClose && Boolean(state.activeUser);
+  closeBtn?.classList.toggle('hidden', !canClose);
+
+  if (heading) heading.textContent = state.activeUser ? 'Switch Profile' : "Who's using Vault?";
+  if (subtext) {
+    subtext.textContent = state.activeUser
+      ? 'Switch active user without losing your current session.'
+      : 'Choose your profile to start tracking.';
+  }
+
+  ['marco', 'chai'].forEach((id) => {
+    const card = document.getElementById(`user-card-${id}`);
+    const badge = document.getElementById(`user-active-badge-${id}`);
+    const isActive = state.activeUser === id;
+    if (card) {
+      card.classList.toggle('border-[#006e49]', isActive);
+      card.classList.toggle('border-slate-100', !isActive);
+    }
+    badge?.classList.toggle('hidden', !isActive);
+  });
+
+  overlay.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+  refreshIcons();
+}
+
+function closeUserPicker() {
+  if (!state.activeUser) return;
+  const overlay = document.getElementById('user-picker-overlay');
+  if (!overlay) return;
+  overlay.classList.add('opacity-0', 'pointer-events-none');
+  setTimeout(() => {
+    if (state.activeUser) overlay.classList.add('hidden');
+  }, 250);
+}
+
+function selectActiveUser(userId) {
+  if (userId !== 'marco' && userId !== 'chai') return;
+  const wasSelected = Boolean(state.activeUser);
+  const changed = state.activeUser !== userId;
+  state.activeUser = userId;
+  renderHeaderUser();
+  closeUserPicker();
+  if (changed) {
+    const label = getMemberLabel(userId);
+    showToast(wasSelected ? `Switched to ${label}` : `Welcome, ${label}!`);
+  }
+}
+
+function renderHeaderUser() {
+  const btn = document.getElementById('header-user-trigger');
+  if (!btn) return;
+
+  if (!state.activeUser) {
+    btn.innerHTML = `
+      <div class="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center text-slate-500">
+        <i data-lucide="user" class="w-4 h-4"></i>
+      </div>
+      <span class="text-[11px] font-bold text-slate-600">Select</span>
+    `;
+  } else {
+    const label = getMemberLabel(state.activeUser);
+    const avatar = AVATARS[state.activeUser];
+    btn.innerHTML = `
+      <img src="${avatar}" alt="${label}" class="w-7 h-7 rounded-full object-cover border border-[#006e49]" />
+      <span class="text-[11px] font-bold text-slate-700">${label}</span>
+      <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
+    `;
+  }
+  refreshIcons();
+}
 
 // ============================================================================
 // Formatting & Utilities
@@ -219,6 +302,8 @@ function toggleTrackModal() {
   } else {
     showFormError('track-error', '');
     syncAccountSelects();
+    const memberSel = document.getElementById('track-member-select');
+    if (memberSel && state.activeUser) memberSel.value = state.activeUser;
     openSheet('track-modal', 'track-modal-backdrop');
   }
 }
@@ -232,6 +317,8 @@ function openTrackModalWithType(type) {
   if (select && state.selectedAccountId !== 'all') {
     select.value = state.selectedAccountId;
   }
+  const memberSel = document.getElementById('track-member-select');
+  if (memberSel && state.activeUser) memberSel.value = state.activeUser;
   openSheet('track-modal', 'track-modal-backdrop');
 }
 
@@ -282,7 +369,7 @@ function openGoalDepositModal(goalId) {
 
   const contributorSel = document.getElementById('goal-deposit-contributor-select');
   if (contributorSel) {
-    contributorSel.value = goal.isJoint ? 'split' : 'marco';
+    contributorSel.value = goal.isJoint ? 'split' : (state.activeUser || 'marco');
   }
   const amountInput = document.getElementById('goal-deposit-amount-input');
   if (amountInput) amountInput.value = '';
@@ -944,7 +1031,7 @@ function handleCreateGoal() {
 
   addActivity({
     kind: 'goal',
-    actor: isJoint ? 'Both' : 'Marco',
+    actor: isJoint ? 'Both' : getMemberLabel(state.activeUser || 'marco'),
     messageHtml: `Created ${isJoint ? 'joint' : 'personal'} goal <span class="font-bold text-[#1c3f60]">${escapeHtml(name)}</span> with a target of <span class="font-bold text-[#00895c]">${formatCurrency(targetAmount, false)}</span>.`,
     meta: PRIORITY_LABELS[priority]?.text || priority,
     icon,
@@ -1086,9 +1173,11 @@ function resetSessionData() {
   state.currentPage = currentPage;
   setTrackType('expense');
   syncAccountSelects();
+  renderHeaderUser();
   renderSavingsDrawer();
   closeSheet('more-drawer', 'more-drawer-backdrop');
   renderCurrentPage();
+  openUserPicker(false);
   showToast('Session data cleared');
 }
 
@@ -1910,9 +1999,11 @@ async function loadPage(pageName, title, element) {
 
 window.addEventListener('DOMContentLoaded', () => {
   refreshIcons();
+  renderHeaderUser();
   setTrackType('expense');
   syncAccountSelects();
   renderSavingsDrawer();
+  openUserPicker(false);
   const defaultNav = document.querySelector('.active-nav');
   loadPage('dashboard', 'Dashboard', defaultNav);
 });
