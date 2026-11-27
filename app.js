@@ -1370,23 +1370,10 @@ function renderDashboardPage() {
 function renderGoalsPage() {
   const streakEl = document.getElementById('goals-streak-text');
   const statusEl = document.getElementById('goals-status-text');
-  const totalSavedEl = document.getElementById('goals-total-saved');
-  const totalTargetEl = document.getElementById('goals-total-target');
-  const ringPath = document.getElementById('goals-ring-path');
-  const ringPct = document.getElementById('goals-ring-pct');
-  const progressBar = document.getElementById('goals-progress-bar');
-  const remainingEl = document.getElementById('goals-remaining');
-  const paceEl = document.getElementById('goals-auto-pace');
   const listEl = document.getElementById('goals-list');
   const bannerEl = document.getElementById('goals-milestone-banner');
 
   if (!listEl) return;
-
-  const totalSaved = state.goals.reduce((s, g) => s + g.savedAmount, 0);
-  const totalTarget = state.goals.reduce((s, g) => s + g.targetAmount, 0);
-  const totalPace = state.goals.reduce((s, g) => s + (g.monthlyPace || 0), 0);
-  const pct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
-  const remaining = Math.max(0, totalTarget - totalSaved);
 
   if (streakEl) {
     streakEl.textContent =
@@ -1397,13 +1384,6 @@ function renderGoalsPage() {
   if (statusEl) {
     statusEl.textContent = `${state.goals.length} active goal${state.goals.length === 1 ? '' : 's'}`;
   }
-  if (totalSavedEl) totalSavedEl.textContent = formatCurrency(totalSaved, false);
-  if (totalTargetEl) totalTargetEl.textContent = `/ ${formatCompactCurrency(totalTarget)} goal`;
-  if (ringPath) ringPath.setAttribute('stroke-dasharray', `${pct}, 100`);
-  if (ringPct) ringPct.textContent = `${pct}%`;
-  if (progressBar) progressBar.style.width = `${pct}%`;
-  if (remainingEl) remainingEl.textContent = `${formatCurrency(remaining, false)} remaining`;
-  if (paceEl) paceEl.textContent = `${totalPace > 0 ? '+' : ''}${formatCurrency(totalPace, false)} / month`;
 
   // Update filter pills
   document.querySelectorAll('.goal-filter-btn').forEach((btn) => {

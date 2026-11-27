@@ -12,56 +12,16 @@
     </div>
   </div>
 
-  <!-- Total Stashed Balance Card -->
-  <div class="bg-[#1e2e38] rounded-2xl p-5 text-white shadow-md relative overflow-hidden">
-    <div class="flex justify-between items-start mb-4 relative z-10">
-      <div>
-        <p class="text-[#3edfa4] text-[11px] font-bold tracking-widest mb-1 uppercase">Total Stashed Balance</p>
-        <div class="flex items-baseline gap-1 flex-wrap">
-          <h1 id="goals-total-saved" class="text-3xl font-bold">₱0</h1>
-          <span id="goals-total-target" class="text-slate-400 text-[11px] font-medium ml-1">/ ₱0 goal</span>
-        </div>
-      </div>
-
-      <div class="relative w-14 h-14 shrink-0">
-        <svg class="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-          <path class="text-slate-600/50" stroke-dasharray="100, 100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-width="3.5" />
-          <path id="goals-ring-path" class="text-[#3edfa4] transition-all duration-500" stroke-dasharray="0, 100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" />
-        </svg>
-        <div class="absolute inset-0 flex items-center justify-center">
-          <span id="goals-ring-pct" class="text-[11px] font-bold text-[#3edfa4]">0%</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="mb-6 relative z-10">
-      <div class="w-full bg-slate-700/50 rounded-full h-2.5 mb-2">
-        <div id="goals-progress-bar" class="bg-[#3edfa4] h-2.5 rounded-full transition-all duration-500" style="width: 0%"></div>
-      </div>
-      <div class="flex justify-between text-[11px] font-medium text-slate-300">
-        <span>Overall completion</span>
-        <span id="goals-remaining" class="text-white font-bold">₱0 remaining</span>
-      </div>
-    </div>
-
-    <div class="flex justify-between items-end relative z-10">
-      <div class="flex items-center gap-2">
-        <div class="w-9 h-9 rounded-full bg-[#174636] flex items-center justify-center">
-          <i data-lucide="trending-up" class="w-4 h-4 text-[#3edfa4]"></i>
-        </div>
-        <div>
-          <p class="text-[11px] text-slate-400 font-medium">Automated Pace</p>
-          <p id="goals-auto-pace" class="font-bold text-[11px]">₱0 / month</p>
-        </div>
-      </div>
-      <button type="button" onclick="toggleNewGoalModal()" class="bg-[#00895c] hover:bg-[#007a52] text-white px-4 py-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors">
-        <i data-lucide="plus" class="w-4 h-4"></i> New Goal
-      </button>
-    </div>
+  <!-- Goals Header & New Goal Action -->
+  <div class="flex items-center justify-between pt-1">
+    <h2 class="text-[15px] font-bold text-slate-800">Savings Goals</h2>
+    <button type="button" onclick="toggleNewGoalModal()" class="bg-[#00895c] hover:bg-[#007a52] text-white px-3.5 py-2 rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-sm transition-colors">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i> New Goal
+    </button>
   </div>
 
   <!-- Filter Pills -->
-  <div id="goals-filter-tabs" class="flex gap-2 overflow-x-auto pb-1 pt-2 scrollbar-hide">
+  <div id="goals-filter-tabs" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
     <button type="button" data-filter="all" onclick="setGoalFilter('all')" class="goal-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-2 rounded-full text-[11px] font-bold shadow-sm">All Goals (0)</button>
     <button type="button" data-filter="high" onclick="setGoalFilter('high')" class="goal-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-2 rounded-full text-[11px] font-semibold">High Priority</button>
     <button type="button" data-filter="long" onclick="setGoalFilter('long')" class="goal-filter-btn whitespace-nowrap bg-[#eef3fb] text-slate-600 px-4 py-2 rounded-full text-[11px] font-semibold">Long Term</button>
