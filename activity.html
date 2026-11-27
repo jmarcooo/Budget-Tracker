@@ -1,101 +1,32 @@
-<div class="px-4 py-4 space-y-6 mx-auto w-full pb-24 scrollbar-hide">
+<div class="px-4 py-4 space-y-5 mx-auto w-full pb-24 scrollbar-hide">
 
-  <!-- Month Group: October -->
   <!-- Audit Trail Header -->
   <div class="flex justify-between items-end pb-2 border-b border-slate-200">
     <h2 class="text-[15px] font-bold text-slate-800">Activity Trail</h2>
-    <span class="text-[11px] font-semibold text-slate-500">October 2026</span>
+    <span id="activity-month-label" class="text-[11px] font-semibold text-slate-500"></span>
+  </div>
+
+  <!-- Filter Pills -->
+  <div id="activity-filter-tabs" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+    <button type="button" data-filter="all" onclick="setActivityFilter('all')" class="activity-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm">All</button>
+    <button type="button" data-filter="expense" onclick="setActivityFilter('expense')" class="activity-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Expenses</button>
+    <button type="button" data-filter="income" onclick="setActivityFilter('income')" class="activity-filter-btn whitespace-nowrap bg-[#eef3fb] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Income</button>
+    <button type="button" data-filter="goal" onclick="setActivityFilter('goal')" class="activity-filter-btn whitespace-nowrap bg-[#eef3fb] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Goals</button>
+    <button type="button" data-filter="account" onclick="setActivityFilter('account')" class="activity-filter-btn whitespace-nowrap bg-[#eef3fb] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Accounts</button>
   </div>
 
   <!-- Timeline Feed -->
-  <div class="relative before:absolute before:inset-0 before:ml-[23px] before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-200 before:to-transparent space-y-6">
-
-    <!-- Timeline Item 1 -->
-    <div class="relative flex items-start gap-4">
-      <div class="absolute inset-0 left-6 -translate-x-px md:mx-auto md:translate-x-0 h-full w-0.5 bg-slate-200 z-0"></div>
-      <div class="relative z-10 w-12 h-12 shrink-0 bg-white border-4 border-[#fafafc] sm:border-slate-100 rounded-full flex items-center justify-center">
-        <img src="https://i.pravatar.cc/100?img=11" alt="Marco" class="w-9 h-9 rounded-full object-cover shadow-sm" />
+  <div id="activity-timeline">
+    <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
+      <div class="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
+        <i data-lucide="history" class="w-6 h-6 text-slate-400"></i>
       </div>
-      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex-1 relative z-10 mt-1">
-        <div class="flex justify-between items-start gap-4">
-          <div>
-            <p class="text-[14px] text-slate-700 leading-snug">
-              <span class="font-bold text-slate-800">Marco</span> logged a <span class="font-bold text-[#c93b32]">₱450</span> personal expense for <span class="font-semibold">Starbucks</span>.
-            </p>
-            <p class="text-[11px] text-slate-500 mt-1 font-semibold uppercase tracking-wider">Today, 8:42 AM • Gcash Wallet</p>
-          </div>
-          <div class="bg-[#f0f4fb] p-2 rounded-xl shrink-0">
-            <i data-lucide="coffee" class="w-4 h-4 text-[#294c6f]"></i>
-          </div>
-        </div>
-      </div>
+      <h3 class="font-bold text-[15px] text-slate-800">No activity yet</h3>
+      <p class="text-[12px] text-slate-500 mt-1 mb-4">Your transactions, transfers, account updates, and goal deposits will show up here.</p>
+      <button type="button" onclick="toggleTrackModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+        <i data-lucide="plus" class="w-4 h-4"></i> Track Transaction
+      </button>
     </div>
-
-    <!-- Timeline Item 2 -->
-    <div class="relative flex items-start gap-4">
-      <div class="absolute inset-0 left-6 -translate-x-px md:mx-auto md:translate-x-0 h-full w-0.5 bg-slate-200 z-0"></div>
-      <div class="relative z-10 w-12 h-12 shrink-0 bg-white border-4 border-[#fafafc] sm:border-slate-100 rounded-full flex items-center justify-center">
-        <img src="https://i.pravatar.cc/100?img=47" alt="Chai" class="w-9 h-9 rounded-full object-cover shadow-sm" />
-      </div>
-      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex-1 relative z-10 mt-1">
-        <div class="flex justify-between items-start gap-4">
-          <div>
-            <p class="text-[14px] text-slate-700 leading-snug">
-              <span class="font-bold text-slate-800">Chai</span> deposited <span class="font-bold text-[#00895c]">₱5,000</span> to the <span class="font-bold text-[#1c3f60]">Kyoto Trip</span> joint goal.
-            </p>
-            <p class="text-[11px] text-slate-500 mt-1 font-semibold uppercase tracking-wider">Yesterday, 4:15 PM • BPI Savings</p>
-          </div>
-          <div class="bg-[#d1ddf8] p-2 rounded-xl shrink-0">
-            <i data-lucide="plane" class="w-4 h-4 text-[#4a5a7b]"></i>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Timeline Item 3 (System Action) -->
-    <div class="relative flex items-start gap-4">
-      <div class="absolute inset-0 left-6 -translate-x-px md:mx-auto md:translate-x-0 h-full w-0.5 bg-slate-200 z-0"></div>
-      <div class="relative z-10 w-12 h-12 shrink-0 bg-white border-4 border-[#fafafc] sm:border-slate-100 rounded-full flex items-center justify-center">
-        <div class="w-9 h-9 bg-[#eaf1fb] rounded-full flex items-center justify-center shadow-sm">
-           <i data-lucide="refresh-cw" class="w-4 h-4 text-[#1c3f60]"></i>
-        </div>
-      </div>
-      <div class="bg-[#f8f9fa] p-4 rounded-2xl border border-slate-100 flex-1 relative z-10 mt-1">
-        <div class="flex justify-between items-start gap-4">
-          <div>
-            <p class="text-[14px] text-slate-700 leading-snug">
-              <span class="font-bold text-slate-800">System</span> automatically logged the monthly <span class="font-bold text-[#c93b32]">₱1,250</span> shared <span class="font-semibold">Utilities Bill</span>.
-            </p>
-            <p class="text-[11px] text-slate-500 mt-1 font-semibold uppercase tracking-wider">Oct 4 • Joint Account</p>
-          </div>
-          <div class="bg-[#fff3cd] p-2 rounded-xl shrink-0">
-            <i data-lucide="zap" class="w-4 h-4 text-[#b97a00]"></i>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Timeline Item 4 -->
-    <div class="relative flex items-start gap-4">
-      <div class="absolute inset-0 left-6 -translate-x-px md:mx-auto md:translate-x-0 h-full w-0.5 bg-slate-200 z-0"></div>
-      <div class="relative z-10 w-12 h-12 shrink-0 bg-white border-4 border-[#fafafc] sm:border-slate-100 rounded-full flex items-center justify-center">
-        <img src="https://i.pravatar.cc/100?img=11" alt="Marco" class="w-9 h-9 rounded-full object-cover shadow-sm" />
-      </div>
-      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex-1 relative z-10 mt-1">
-        <div class="flex justify-between items-start gap-4">
-          <div>
-            <p class="text-[14px] text-slate-700 leading-snug">
-              <span class="font-bold text-slate-800">Marco</span> recorded <span class="font-bold text-[#00895c]">₱15,000</span> income from <span class="font-semibold">Side-Project Revenue</span>.
-            </p>
-            <p class="text-[11px] text-slate-500 mt-1 font-semibold uppercase tracking-wider">Oct 2 • BDO Joint Account</p>
-          </div>
-          <div class="bg-[#e0faee] p-2 rounded-xl shrink-0">
-            <i data-lucide="briefcase" class="w-4 h-4 text-[#006e49]"></i>
-          </div>
-        </div>
-      </div>
-    </div>
-
   </div>
 
 </div>

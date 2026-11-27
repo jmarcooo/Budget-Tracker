@@ -1,21 +1,25 @@
 <div class="px-4 py-4 space-y-4 mx-auto w-full pb-24 scrollbar-hide">
-  <!-- Total Net Worth Card (Adapted to match Goals Dark Card) -->
+  <!-- Total Balance Card -->
   <div class="bg-[#1e2e38] rounded-2xl p-5 text-white shadow-md relative overflow-hidden">
     <div class="relative z-10">
-      <p id="dashboard-account-title" class="text-[#3edfa4] text-[11px] font-bold tracking-widest mb-1 uppercase">Total Joint Balance</p>
-      <div class="flex items-baseline gap-1">
-        <h1 id="dashboard-account-balance" class="text-3xl font-bold">₱124,500.00</h1>
+      <button type="button" onclick="toggleSavingsDrawer()" class="flex items-center gap-1.5 text-left group">
+        <p id="dashboard-account-title" class="text-[#3edfa4] text-[11px] font-bold tracking-widest uppercase">Total Balance</p>
+        <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-[#3edfa4] group-hover:translate-y-0.5 transition-transform"></i>
+        <span id="dashboard-account-badge" class="ml-1 bg-slate-700/70 text-slate-200 text-[10px] font-semibold px-2 py-0.5 rounded-full">0 accounts</span>
+      </button>
+      <div class="flex items-baseline gap-1 mt-1">
+        <h1 id="dashboard-account-balance" class="text-3xl font-bold">₱0.00</h1>
       </div>
-      <p class="text-[#3edfa4] text-[13px] font-bold flex items-center gap-1.5 mt-2">
-        <i data-lucide="trending-up" class="w-4 h-4"></i> +₱3,240 this month
+      <p id="dashboard-monthly-delta" class="text-slate-400 text-[12px] font-semibold flex items-center gap-1.5 mt-2">
+        <i data-lucide="minus" class="w-3.5 h-3.5"></i> ₱0.00 this month
       </p>
     </div>
 
     <div class="flex gap-3 mt-6 relative z-10">
-      <button class="flex-1 bg-[#00895c] hover:bg-[#007a52] text-white py-2.5 rounded-xl text-[11px] font-bold shadow-sm flex items-center justify-center gap-2 transition-colors">
+      <button type="button" onclick="openTrackModalWithType('income')" class="flex-1 bg-[#00895c] hover:bg-[#007a52] text-white py-2.5 rounded-xl text-[11px] font-bold shadow-sm flex items-center justify-center gap-2 transition-colors">
         <i data-lucide="arrow-down-to-line" class="w-4 h-4"></i> Deposit
       </button>
-      <button class="flex-1 bg-slate-700/50 hover:bg-slate-700 text-white py-2.5 rounded-xl text-[11px] font-bold shadow-sm flex items-center justify-center gap-2 transition-colors">
+      <button type="button" onclick="openTrackModalWithType('expense')" class="flex-1 bg-slate-700/50 hover:bg-slate-700 text-white py-2.5 rounded-xl text-[11px] font-bold shadow-sm flex items-center justify-center gap-2 transition-colors">
         <i data-lucide="arrow-up-right" class="w-4 h-4"></i> Send
       </button>
     </div>
@@ -29,20 +33,20 @@
       </div>
       <span class="text-[12px] font-semibold text-slate-700">Savings</span>
     </div>
-    <div class="flex flex-col items-center gap-1.5 cursor-pointer">
-      <div class="w-12 h-12 bg-[#d1ddf8] rounded-[18px] flex items-center justify-center shadow-sm">
+    <div class="flex flex-col items-center gap-1.5 cursor-pointer" onclick="toggleTransferModal()">
+      <div class="w-12 h-12 bg-[#d1ddf8] rounded-[18px] flex items-center justify-center shadow-sm hover:bg-[#becff5] transition-colors">
         <i data-lucide="repeat" class="w-6 h-6 text-[#294c6f]"></i>
       </div>
       <span class="text-[12px] font-semibold text-slate-700">Transfer</span>
     </div>
-    <div class="flex flex-col items-center gap-1.5 cursor-pointer">
-      <div class="w-12 h-12 bg-[#fbdfb7] rounded-[18px] flex items-center justify-center shadow-sm">
-        <i data-lucide="pie-chart" class="w-6 h-6 text-[#613601]"></i>
+    <div class="flex flex-col items-center gap-1.5 cursor-pointer" onclick="toggleNewGoalModal()">
+      <div class="w-12 h-12 bg-[#fbdfb7] rounded-[18px] flex items-center justify-center shadow-sm hover:bg-[#f7d29b] transition-colors">
+        <i data-lucide="target" class="w-6 h-6 text-[#613601]"></i>
       </div>
-      <span class="text-[12px] font-semibold text-slate-700">Invest</span>
+      <span class="text-[12px] font-semibold text-slate-700">New Goal</span>
     </div>
-    <div class="flex flex-col items-center gap-1.5 cursor-pointer">
-      <div class="w-12 h-12 bg-[#f0f4fb] rounded-[18px] flex items-center justify-center shadow-sm border border-slate-100">
+    <div class="flex flex-col items-center gap-1.5 cursor-pointer" onclick="toggleMoreDrawer()">
+      <div class="w-12 h-12 bg-[#f0f4fb] rounded-[18px] flex items-center justify-center shadow-sm border border-slate-100 hover:bg-slate-200/70 transition-colors">
         <i data-lucide="more-horizontal" class="w-6 h-6 text-slate-600"></i>
       </div>
       <span class="text-[12px] font-semibold text-slate-700">More</span>
@@ -50,85 +54,42 @@
   </div>
 
   <!-- Settlement Widget: Who Owes Whom -->
-  <div class="bg-gradient-to-br from-[#d1ddf8] to-[#e4ebf8] rounded-2xl p-4 shadow-sm border border-[#c4d4f7] relative overflow-hidden">
+  <div id="dashboard-settlement-card" class="bg-gradient-to-br from-[#d1ddf8] to-[#e4ebf8] rounded-2xl p-4 shadow-sm border border-[#c4d4f7] relative overflow-hidden">
     <div class="absolute top-0 right-0 bg-[#a6bff3] text-[#1c3f60] text-[10px] font-bold px-3 py-1 rounded-bl-xl z-10">
       Running Balance
     </div>
-    <div class="flex justify-between items-center z-10 relative">
+    <div class="flex justify-between items-center z-10 relative pt-2">
       <div class="flex items-center gap-3">
         <div class="flex -space-x-3">
           <img src="https://i.pravatar.cc/100?img=11" alt="Marco" class="w-10 h-10 rounded-full border-2 border-white shadow-sm relative z-10" />
           <img src="https://i.pravatar.cc/100?img=47" alt="Chai" class="w-10 h-10 rounded-full border-2 border-[#d1ddf8] shadow-sm relative z-0" />
         </div>
         <div>
-          <h4 class="font-bold text-[15px] text-[#1c3f60]">Marco owes Chai</h4>
-          <p class="text-[12px] text-[#345b80] mt-0.5 font-semibold">For shared groceries</p>
+          <h4 class="font-bold text-[14px] text-[#1c3f60]">All Settled Up</h4>
+          <p class="text-[11px] text-[#345b80] mt-0.5 font-medium">Log a shared expense to track splits</p>
         </div>
       </div>
       <div class="text-right">
-        <p class="font-bold text-[15px] text-[#1c3f60]">₱1,250</p>
+        <p class="font-bold text-[15px] text-[#1c3f60]">₱0.00</p>
       </div>
-    </div>
-    <div class="mt-4 flex gap-2 relative z-10">
-      <button class="flex-1 bg-white text-[#294c6f] font-bold text-[13px] py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5">
-        <i data-lucide="check-circle-2" class="w-4 h-4"></i> Settle Up
-      </button>
-      <button class="flex-1 bg-[#1c3f60] text-white font-bold text-[13px] py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5">
-        <i data-lucide="history" class="w-4 h-4"></i> Details
-      </button>
     </div>
   </div>
 
-  <!-- Recent Activity Teaser (Adapted to match Goals Cards) -->
+  <!-- Recent Activity Teaser -->
   <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
     <div class="flex justify-between items-center mb-4">
-      <h3 class="font-bold text-[19px] text-slate-800">Recent Transactions</h3>
-      <button class="text-[#006e49] font-bold text-[13px] flex items-center" onclick="loadPage('activity', 'Activity', document.querySelectorAll('.nav-item')[2])">
+      <h3 class="font-bold text-[17px] text-slate-800">Recent Transactions</h3>
+      <button type="button" class="text-[#006e49] font-bold text-[12px] flex items-center" onclick="navigateTo('activity')">
         See All <i data-lucide="chevron-right" class="w-4 h-4"></i>
       </button>
     </div>
-    <div class="space-y-4">
-      <div class="flex justify-between items-start">
-        <div class="flex gap-3">
-          <div class="w-12 h-12 bg-[#f0f4fb] rounded-[18px] flex items-center justify-center mt-1">
-            <i data-lucide="coffee" class="w-6 h-6 text-[#294c6f]"></i>
-          </div>
-          <div>
-            <h4 class="font-bold text-[16px] text-slate-800">Starbucks</h4>
-            <p class="text-slate-500 text-[13px] mt-0.5">Today, 8:42 AM</p>
-          </div>
+    <div id="dashboard-recent-transactions" class="space-y-3">
+      <div class="py-6 text-center">
+        <div class="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="receipt" class="w-6 h-6 text-slate-400"></i>
         </div>
-        <span class="font-bold text-[16px] text-slate-800 mt-1">-₱4.50</span>
-      </div>
-
-      <div class="ml-[60px] h-[1px] w-[calc(100%-60px)] bg-slate-100"></div>
-
-      <div class="flex justify-between items-start">
-        <div class="flex gap-3">
-          <div class="w-12 h-12 bg-[#e0faee] rounded-[18px] flex items-center justify-center mt-1">
-            <i data-lucide="arrow-down-left" class="w-6 h-6 text-[#006e49]"></i>
-          </div>
-          <div>
-            <h4 class="font-bold text-[16px] text-slate-800">Salary Deposit</h4>
-            <p class="text-slate-500 text-[13px] mt-0.5">Yesterday</p>
-          </div>
-        </div>
-        <span class="font-bold text-[16px] text-[#00895c] mt-1">+₱3,200.00</span>
-      </div>
-
-      <div class="ml-[60px] h-[1px] w-[calc(100%-60px)] bg-slate-100"></div>
-
-      <div class="flex justify-between items-start">
-        <div class="flex gap-3">
-          <div class="w-12 h-12 bg-[#fbe7e6] rounded-[18px] flex items-center justify-center mt-1">
-            <i data-lucide="shopping-bag" class="w-6 h-6 text-[#c93b32]"></i>
-          </div>
-          <div>
-            <h4 class="font-bold text-[16px] text-slate-800">Whole Foods</h4>
-            <p class="text-slate-500 text-[13px] mt-0.5">Yesterday</p>
-          </div>
-        </div>
-        <span class="font-bold text-[16px] text-slate-800 mt-1">-₱84.20</span>
+        <p class="text-[14px] font-bold text-slate-700">No transactions yet</p>
+        <p class="text-[12px] text-slate-400 mt-1">Add an account and track your first income or expense.</p>
       </div>
     </div>
   </div>

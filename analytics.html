@@ -7,11 +7,11 @@
         <div class="w-10 h-10 bg-[#fbe7e6] rounded-[14px] flex items-center justify-center">
           <i data-lucide="flame" class="w-5 h-5 text-[#c93b32]"></i>
         </div>
-        <span class="bg-[#fbe7e6] text-[#c93b32] text-[10px] font-bold px-2 py-0.5 rounded-full">+12%</span>
+        <span id="analytics-burn-badge" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[10px] font-bold px-2 py-0.5 rounded-full">0%</span>
       </div>
       <div class="relative z-10">
         <p class="text-[12px] font-semibold text-slate-500 mb-0.5">Monthly Burn Rate</p>
-        <p class="font-bold text-[19px] text-slate-800">₱42,500</p>
+        <p id="analytics-burn-rate" class="font-bold text-[18px] text-slate-800 truncate">₱0.00</p>
       </div>
     </div>
     <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex flex-col justify-between h-32 relative overflow-hidden">
@@ -22,7 +22,7 @@
       </div>
       <div class="relative z-10 mt-1">
         <p class="text-[12px] font-semibold text-slate-500 mb-0.5">Total Inflow (Joint)</p>
-        <p class="font-bold text-[19px] text-slate-800">₱185,000</p>
+        <p id="analytics-total-inflow" class="font-bold text-[18px] text-slate-800 truncate">₱0.00</p>
       </div>
     </div>
   </div>
@@ -31,148 +31,48 @@
   <div class="bg-[#1e2e38] rounded-2xl p-5 shadow-sm text-white relative overflow-hidden">
     <div class="flex justify-between items-start mb-6 relative z-10">
       <div>
-        <h3 class="font-bold text-[19px]">Savings Growth</h3>
-        <p class="text-[#3edfa4] text-[13px] font-bold mt-0.5">Last 6 Months</p>
+        <h3 class="font-bold text-[18px]">Savings Growth</h3>
+        <p id="analytics-range-subtitle" class="text-[#3edfa4] text-[12px] font-bold mt-0.5">Last 6 Months</p>
       </div>
-      <div class="bg-slate-700/50 text-white text-[11px] font-bold px-3 py-1.5 rounded-full flex items-center gap-1">
-        6 Months <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
-      </div>
+      <button type="button" id="analytics-range-btn" onclick="toggleAnalyticsRange()" class="bg-slate-700/50 hover:bg-slate-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-full flex items-center gap-1 transition-colors">
+        <span id="analytics-range-label">6 Months</span> <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+      </button>
     </div>
 
     <!-- CSS Bar Chart -->
-    <div class="h-40 flex items-end justify-between gap-2 mt-4 relative z-10">
-      <!-- Background grid lines -->
-      <div class="absolute inset-0 flex flex-col justify-between pointer-events-none pb-6">
-        <div class="w-full h-[1px] bg-slate-700/30"></div>
-        <div class="w-full h-[1px] bg-slate-700/30"></div>
-        <div class="w-full h-[1px] bg-slate-700/30"></div>
-        <div class="w-full h-[1px] bg-slate-700/30"></div>
-      </div>
-
-      <!-- Bars -->
-      <div class="w-full flex flex-col items-center gap-2 relative z-10">
-        <div class="w-full bg-[#3edfa4]/30 rounded-t-[6px] h-[40%] hover:bg-[#3edfa4] transition-colors cursor-pointer group relative">
-          <div class="absolute -top-8 left-1/2 -translate-x-1/2 bg-white text-slate-800 text-[10px] font-bold px-2 py-1 rounded-[6px] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">₱1.2k</div>
-        </div>
-        <span class="text-[10px] font-semibold text-slate-400">May</span>
-      </div>
-
-      <div class="w-full flex flex-col items-center gap-2 relative z-10">
-        <div class="w-full bg-[#3edfa4]/30 rounded-t-[6px] h-[55%] hover:bg-[#3edfa4] transition-colors cursor-pointer group relative">
-           <div class="absolute -top-8 left-1/2 -translate-x-1/2 bg-white text-slate-800 text-[10px] font-bold px-2 py-1 rounded-[6px] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">₱1.5k</div>
-        </div>
-        <span class="text-[10px] font-semibold text-slate-400">Jun</span>
-      </div>
-
-      <div class="w-full flex flex-col items-center gap-2 relative z-10">
-        <div class="w-full bg-[#3edfa4]/30 rounded-t-[6px] h-[30%] hover:bg-[#3edfa4] transition-colors cursor-pointer group relative">
-           <div class="absolute -top-8 left-1/2 -translate-x-1/2 bg-white text-slate-800 text-[10px] font-bold px-2 py-1 rounded-[6px] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">₱800</div>
-        </div>
-        <span class="text-[10px] font-semibold text-slate-400">Jul</span>
-      </div>
-
-      <div class="w-full flex flex-col items-center gap-2 relative z-10">
-        <div class="w-full bg-[#3edfa4]/30 rounded-t-[6px] h-[70%] hover:bg-[#3edfa4] transition-colors cursor-pointer group relative">
-           <div class="absolute -top-8 left-1/2 -translate-x-1/2 bg-white text-slate-800 text-[10px] font-bold px-2 py-1 rounded-[6px] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">₱2.1k</div>
-        </div>
-        <span class="text-[10px] font-semibold text-slate-400">Aug</span>
-      </div>
-
-      <div class="w-full flex flex-col items-center gap-2 relative z-10">
-        <div class="w-full bg-[#3edfa4]/30 rounded-t-[6px] h-[85%] hover:bg-[#3edfa4] transition-colors cursor-pointer group relative">
-           <div class="absolute -top-8 left-1/2 -translate-x-1/2 bg-white text-slate-800 text-[10px] font-bold px-2 py-1 rounded-[6px] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">₱2.6k</div>
-        </div>
-        <span class="text-[10px] font-semibold text-slate-400">Sep</span>
-      </div>
-
-      <!-- Current Month (Active) -->
-      <div class="w-full flex flex-col items-center gap-2 relative z-10">
-        <div class="w-full bg-[#3edfa4] rounded-t-[6px] h-[60%] cursor-pointer group relative">
-           <div class="absolute -top-8 left-1/2 -translate-x-1/2 bg-white text-slate-800 text-[10px] font-bold px-2 py-1 rounded-[6px] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">₱1.8k</div>
-        </div>
-        <span class="text-[11px] font-bold text-white">Oct</span>
-      </div>
+    <div id="analytics-bars-container" class="h-40 flex items-end justify-between gap-2 mt-4 relative z-10">
+      <!-- Rendered dynamically -->
     </div>
+    <p id="analytics-bars-empty-note" class="text-center text-[11px] text-slate-400 mt-3">Log income or expenses to visualize net savings.</p>
   </div>
 
-  <!-- Shared Spending Breakdown -->
+  <!-- Spending Breakdown -->
   <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
     <div class="flex justify-between items-center mb-4">
       <div class="flex items-center gap-2">
         <div class="w-8 h-8 bg-[#fbe7e6] rounded-lg flex items-center justify-center">
           <i data-lucide="pie-chart" class="w-4 h-4 text-[#c93b32]"></i>
         </div>
-        <h3 class="font-bold text-[17px] text-slate-800">Shared Spending</h3>
+        <h3 id="analytics-spending-title" class="font-bold text-[16px] text-slate-800">Spending Breakdown</h3>
       </div>
-      <span class="text-[11px] font-semibold text-slate-500">Oct 2026</span>
+      <div class="flex bg-slate-100 rounded-full p-0.5 text-[10px] font-bold">
+        <button type="button" id="spending-tab-all" onclick="setSpendingScope('all')" class="px-2.5 py-1 rounded-full bg-white text-slate-800 shadow-sm">All</button>
+        <button type="button" id="spending-tab-shared" onclick="setSpendingScope('shared')" class="px-2.5 py-1 rounded-full text-slate-500">Shared</button>
+      </div>
     </div>
 
-    <!-- Visual CSS Donut Chart (Approximation) -->
+    <!-- Dynamic Donut Chart -->
     <div class="flex justify-center mb-6 mt-2 relative">
-      <div class="w-32 h-32 rounded-full border-[12px] border-[#006e49] relative">
-        <!-- Overlay borders for segments (visual trick) -->
-        <div class="absolute inset-[-12px] rounded-full border-[12px] border-transparent border-t-[#c93b32] border-r-[#c93b32] rotate-45"></div>
-        <div class="absolute inset-[-12px] rounded-full border-[12px] border-transparent border-b-[#a86500] -rotate-12"></div>
-        <div class="absolute inset-[-12px] rounded-full border-[12px] border-transparent border-l-[#4a5a7b] rotate-[-40deg] opacity-70"></div>
-        <div class="absolute inset-0 flex items-center justify-center flex-col">
+      <div id="analytics-donut-ring" class="w-32 h-32 rounded-full flex items-center justify-center transition-all duration-300" style="background: conic-gradient(#e2e8f0 0% 100%);">
+        <div class="w-[100px] h-[100px] bg-white rounded-full flex items-center justify-center flex-col px-2 text-center">
           <span class="text-[10px] font-semibold text-slate-400">Total</span>
-          <span class="text-[15px] font-bold text-slate-800">₱42.5k</span>
+          <span id="analytics-donut-total" class="text-[14px] font-bold text-slate-800 truncate max-w-full">₱0</span>
         </div>
       </div>
     </div>
 
-    <div class="space-y-4">
-      <div class="flex items-center gap-3">
-        <div class="w-3 h-3 rounded-full bg-[#c93b32] shrink-0"></div>
-        <div class="flex-1">
-          <div class="flex justify-between items-center mb-1.5">
-            <span class="text-[13px] font-bold text-slate-800">Rent & Utilities</span>
-            <span class="text-[13px] font-bold text-[#c93b32]">45%</span>
-          </div>
-          <div class="w-full bg-[#f0f2f5] rounded-full h-1.5">
-            <div class="bg-[#c93b32] h-1.5 rounded-full" style="width: 45%"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-3">
-        <div class="w-3 h-3 rounded-full bg-[#006e49] shrink-0"></div>
-        <div class="flex-1">
-          <div class="flex justify-between items-center mb-1.5">
-            <span class="text-[13px] font-bold text-slate-800">Groceries & Dining</span>
-            <span class="text-[13px] font-bold text-[#006e49]">30%</span>
-          </div>
-          <div class="w-full bg-[#f0f2f5] rounded-full h-1.5">
-            <div class="bg-[#006e49] h-1.5 rounded-full" style="width: 30%"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-3">
-        <div class="w-3 h-3 rounded-full bg-[#a86500] shrink-0"></div>
-        <div class="flex-1">
-          <div class="flex justify-between items-center mb-1.5">
-            <span class="text-[13px] font-bold text-slate-800">Transportation</span>
-            <span class="text-[13px] font-bold text-[#a86500]">15%</span>
-          </div>
-          <div class="w-full bg-[#f0f2f5] rounded-full h-1.5">
-            <div class="bg-[#a86500] h-1.5 rounded-full" style="width: 15%"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-3">
-        <div class="w-3 h-3 rounded-full bg-[#4a5a7b] shrink-0"></div>
-        <div class="flex-1">
-          <div class="flex justify-between items-center mb-1.5">
-            <span class="text-[13px] font-bold text-slate-800">Other Shared</span>
-            <span class="text-[13px] font-bold text-[#4a5a7b]">10%</span>
-          </div>
-          <div class="w-full bg-[#eaf1fb] rounded-full h-1.5">
-            <div class="bg-[#4a5a7b] h-1.5 rounded-full" style="width: 10%"></div>
-          </div>
-        </div>
-      </div>
+    <div id="analytics-spending-list" class="space-y-4">
+      <p class="text-center text-[12px] text-slate-400 py-2">No expenses logged yet.</p>
     </div>
   </div>
 
@@ -183,47 +83,13 @@
         <div class="w-8 h-8 bg-[#e0faee] rounded-lg flex items-center justify-center">
           <i data-lucide="briefcase" class="w-4 h-4 text-[#006e49]"></i>
         </div>
-        <h3 class="font-bold text-[17px] text-slate-800">Household Income</h3>
+        <h3 class="font-bold text-[16px] text-slate-800">Household Income</h3>
       </div>
+      <span id="analytics-income-month" class="text-[11px] font-semibold text-slate-500"></span>
     </div>
 
-    <div class="space-y-4">
-      <!-- Marco's Income -->
-      <div class="flex items-center gap-3">
-        <img src="https://i.pravatar.cc/100?img=11" alt="Marco" class="w-8 h-8 rounded-full border-2 border-slate-100 shrink-0" />
-        <div class="flex-1">
-          <div class="flex justify-between items-center mb-1.5">
-            <span class="text-[13px] font-bold text-slate-800">Marco</span>
-            <span class="text-[13px] font-bold text-slate-800">₱105,000</span>
-          </div>
-          <div class="w-full bg-[#f0f2f5] rounded-full h-2 flex overflow-hidden">
-            <div class="bg-[#4a5a7b] h-full border-r border-white/50" style="width: 80%" title="Primary Salary"></div>
-            <div class="bg-[#7c8eb5] h-full" style="width: 20%" title="Side-Project"></div>
-          </div>
-          <div class="flex gap-4 mt-1">
-             <span class="text-[10px] text-slate-500 font-semibold"><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#4a5a7b] mr-0.5"></span> Salary</span>
-             <span class="text-[10px] text-slate-500 font-semibold"><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#7c8eb5] mr-0.5"></span> Side Project</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Chai's Income -->
-      <div class="flex items-center gap-3">
-        <img src="https://i.pravatar.cc/100?img=47" alt="Chai" class="w-8 h-8 rounded-full border-2 border-slate-100 shrink-0" />
-        <div class="flex-1">
-          <div class="flex justify-between items-center mb-1.5">
-            <span class="text-[13px] font-bold text-slate-800">Chai</span>
-            <span class="text-[13px] font-bold text-slate-800">₱80,000</span>
-          </div>
-          <div class="w-full bg-[#f0f2f5] rounded-full h-2 flex overflow-hidden">
-            <div class="bg-[#00895c] h-full" style="width: 100%" title="Primary Salary"></div>
-          </div>
-           <div class="flex gap-4 mt-1">
-             <span class="text-[10px] text-slate-500 font-semibold"><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#00895c] mr-0.5"></span> Salary</span>
-          </div>
-        </div>
-      </div>
-
+    <div id="analytics-income-list" class="space-y-4">
+      <p class="text-center text-[12px] text-slate-400 py-2">No income recorded yet.</p>
     </div>
   </div>
 

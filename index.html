@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vault Goals</title>
+    <title>Vault — Budget Tracker</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
@@ -15,10 +15,11 @@
 <body class="bg-[#fafafc] sm:bg-slate-100 sm:flex sm:justify-center sm:min-h-screen sm:py-8 m-0 p-0">
   <div class="w-full sm:max-w-[400px] h-[100dvh] sm:max-h-[850px] sm:my-auto bg-[#fafafc] sm:rounded-[40px] sm:shadow-2xl sm:border-[8px] sm:border-slate-800 relative overflow-hidden font-sans text-slate-800 flex flex-col mx-auto">
 
+      <!-- Header -->
       <header class="flex items-center justify-between px-4 py-4 bg-white sticky top-0 z-40 shadow-sm shrink-0">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 cursor-pointer" onclick="navigateTo('dashboard')">
           <div class="w-8 h-8 bg-[#00895c] rounded-lg flex items-center justify-center text-white font-bold">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" class="w-5 h-5">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               <path d="M9 12l2 2 4-4" />
             </svg>
@@ -26,151 +27,104 @@
           <span class="font-bold text-[15px] text-[#006e49]">Vault</span>
         </div>
         <div id="header-title" class="font-semibold text-[17px] text-slate-800 absolute left-1/2 -translate-x-1/2">Dashboard</div>
-        <div class="flex -space-x-3">
+        <div class="flex -space-x-3" title="Session-only mode (resets on refresh)">
           <img src="https://i.pravatar.cc/100?img=47" alt="Chai" class="w-9 h-9 rounded-full border-2 border-white relative z-10" />
           <img src="https://i.pravatar.cc/100?img=11" alt="Marco" class="w-9 h-9 rounded-full border-2 border-white relative z-0" />
         </div>
       </header>
 
-
+      <!-- Main Page Content -->
       <main id="app-content" class="flex-1 overflow-y-auto pb-24 scrollbar-hide relative">
         <!-- Content will be loaded here -->
       </main>
 
+      <!-- Toast Notification -->
+      <div id="app-toast" class="absolute top-20 left-1/2 -translate-x-1/2 z-[120] bg-slate-900 text-white text-[12px] font-semibold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 opacity-0 pointer-events-none transition-all duration-300 translate-y-2 whitespace-nowrap max-w-[90%]">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-[#3edfa4] shrink-0"></i>
+        <span id="app-toast-text" class="truncate">Saved</span>
+      </div>
 
+      <!-- Bottom Navigation -->
       <nav class="absolute bottom-0 w-full bg-[#f8f9fa] border-t border-slate-200 px-6 py-2 flex justify-between items-center z-50 pb-safe">
-        <div class="nav-item flex flex-col items-center gap-1 text-[#006e49] mt-1 cursor-pointer active-nav" onclick="loadPage('dashboard', 'Dashboard', this)">
+        <div data-page="dashboard" class="nav-item flex flex-col items-center gap-1 text-[#006e49] mt-1 cursor-pointer active-nav" onclick="loadPage('dashboard', 'Dashboard', this)">
           <i data-lucide="home" class="w-[26px] h-[26px] fill-[#006e49] text-white stroke-[1.5] nav-icon"></i>
           <span class="text-[11px] font-bold">Dashboard</span>
         </div>
-        <div class="nav-item flex flex-col items-center gap-1 text-slate-500 relative mt-1 cursor-pointer" onclick="loadPage('goals', 'Goals', this)">
+        <div data-page="goals" class="nav-item flex flex-col items-center gap-1 text-slate-500 relative mt-1 cursor-pointer" onclick="loadPage('goals', 'Goals', this)">
           <i data-lucide="target" class="w-[26px] h-[26px] nav-icon"></i>
           <span class="text-[11px] font-semibold">Goals</span>
         </div>
 
-
         <div class="relative -top-5 flex flex-col items-center cursor-pointer" onclick="toggleTrackModal()">
           <div class="w-14 h-14 bg-[#006e49] rounded-full flex items-center justify-center shadow-lg shadow-[#006e49]/30 text-white border-[3px] border-white hover:bg-[#005a4a] transition-colors">
-            <i data-lucide="plus" class="w-7 h-7" strokeWidth="2.5"></i>
+            <i data-lucide="plus" class="w-7 h-7" stroke-width="2.5"></i>
           </div>
           <span class="text-[11px] font-semibold text-slate-600 mt-0.5">Track</span>
         </div>
 
-        <div class="nav-item flex flex-col items-center gap-1 text-slate-500 mt-1 cursor-pointer" onclick="loadPage('activity', 'Activity', this)">
+        <div data-page="activity" class="nav-item flex flex-col items-center gap-1 text-slate-500 mt-1 cursor-pointer" onclick="loadPage('activity', 'Activity', this)">
           <i data-lucide="file-text" class="w-[26px] h-[26px] nav-icon"></i>
           <span class="text-[11px] font-semibold">Activity</span>
         </div>
-        <div class="nav-item flex flex-col items-center gap-1 text-slate-500 mt-1 cursor-pointer" onclick="loadPage('analytics', 'Analytics', this)">
-          <i data-lucide="bar-chart2" class="w-[26px] h-[26px] nav-icon"></i>
+        <div data-page="analytics" class="nav-item flex flex-col items-center gap-1 text-slate-500 mt-1 cursor-pointer" onclick="loadPage('analytics', 'Analytics', this)">
+          <i data-lucide="bar-chart-2" class="w-[26px] h-[26px] nav-icon"></i>
           <span class="text-[11px] font-semibold">Analytics</span>
         </div>
       </nav>
 
-      <!-- Savings Drawer Backdrop -->
+      <!-- ===================== SAVINGS / ACCOUNTS DRAWER ===================== -->
       <div id="savings-drawer-backdrop" class="absolute inset-0 bg-slate-900/40 z-[60] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="toggleSavingsDrawer()"></div>
 
-      <!-- Savings Drawer Content -->
       <div id="savings-drawer" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[70] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
         <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
 
         <div class="flex justify-between items-center px-6 py-2 shrink-0">
-          <h2 class="text-[15px] font-bold text-slate-800">Joint Savings</h2>
-          <button class="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleSavingsDrawer()">
+          <h2 class="text-[15px] font-bold text-slate-800">Accounts &amp; Savings</h2>
+          <button type="button" class="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleSavingsDrawer()">
             <i data-lucide="x" class="w-4 h-4"></i>
           </button>
         </div>
 
-        <div class="px-6 pt-4 pb-8 space-y-6 overflow-y-auto">
-          <div class="space-y-4">
-            <!-- Account 1 -->
-            <div id="account-item-joint" class="account-item bg-white rounded-2xl p-4 shadow-sm border-2 border-[#006e49] cursor-pointer" onclick="selectAccount('joint', 'BDO Joint Account', '₱124,500.00', 'Total Joint Balance')">
-              <div class="flex justify-between items-center mb-2">
-                <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 bg-[#e0faee] rounded-[14px] flex items-center justify-center">
-                    <i data-lucide="landmark" class="w-5 h-5 text-[#006e49]"></i>
-                  </div>
-                  <div>
-                    <h4 class="font-bold text-[15px] text-slate-800">BDO Joint Account</h4>
-                    <p class="text-[12px] text-slate-500">Primary Savings</p>
-                  </div>
-                </div>
-                <div class="text-right">
-                  <p class="font-bold text-[16px] text-slate-800">₱45,200.00</p>
-                </div>
-              </div>
-            </div>
-
-            <!-- Account 2 -->
-            <div id="account-item-marco" class="account-item bg-white rounded-2xl p-4 shadow-sm border-2 border-transparent hover:border-slate-200 cursor-pointer" onclick="selectAccount('marco', 'Gcash (Marco)', '₱12,450.00', 'Marco\'s Balance')">
-              <div class="flex justify-between items-center mb-2">
-                <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 bg-[#d1ddf8] rounded-[14px] flex items-center justify-center">
-                    <img src="https://i.pravatar.cc/100?img=11" alt="Marco" class="w-10 h-10 rounded-[14px] object-cover" />
-                  </div>
-                  <div>
-                    <h4 class="font-bold text-[15px] text-slate-800">Gcash (Marco)</h4>
-                    <p class="text-[12px] text-slate-500">Personal Wallet</p>
-                  </div>
-                </div>
-                <div class="text-right">
-                  <p class="font-bold text-[16px] text-slate-800">₱12,450.00</p>
-                </div>
-              </div>
-            </div>
-
-            <!-- Account 3 -->
-            <div id="account-item-chai" class="account-item bg-white rounded-2xl p-4 shadow-sm border-2 border-transparent hover:border-slate-200 cursor-pointer" onclick="selectAccount('chai', 'BPI (Chai)', '₱66,850.00', 'Chai\'s Balance')">
-              <div class="flex justify-between items-center mb-2">
-                <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 bg-[#fbe7e6] rounded-[14px] flex items-center justify-center">
-                    <img src="https://i.pravatar.cc/100?img=47" alt="Chai" class="w-10 h-10 rounded-[14px] object-cover" />
-                  </div>
-                  <div>
-                    <h4 class="font-bold text-[15px] text-slate-800">BPI (Chai)</h4>
-                    <p class="text-[12px] text-slate-500">Personal Savings</p>
-                  </div>
-                </div>
-                <div class="text-right">
-                  <p class="font-bold text-[16px] text-slate-800">₱66,850.00</p>
-                </div>
-              </div>
-            </div>
+        <div class="px-6 pt-3 pb-8 space-y-5 overflow-y-auto">
+          <div id="savings-accounts-list" class="space-y-3">
+            <!-- Dynamically rendered accounts or blank state -->
           </div>
 
-          <button class="w-full bg-[#006e49] text-white font-bold py-4 rounded-xl shadow-md flex items-center justify-center gap-2" onclick="toggleAddAccountModal(); toggleSavingsDrawer();">
+          <button type="button" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3.5 text-[13px] rounded-xl shadow-md flex items-center justify-center gap-2 transition-colors" onclick="openAddAccountFromDrawer()">
             <i data-lucide="plus" class="w-5 h-5"></i> Add Account
           </button>
         </div>
       </div>
 
-      <!-- Add Account Modal Backdrop -->
+      <!-- ===================== ADD ACCOUNT MODAL ===================== -->
       <div id="add-account-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="toggleAddAccountModal()"></div>
 
-      <!-- Add Account Modal Content -->
       <div id="add-account-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
         <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
 
         <div class="flex justify-between items-center px-6 py-2 shrink-0">
           <h2 class="text-[15px] font-bold text-slate-800">Add Account</h2>
-          <button class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleAddAccountModal()">
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleAddAccountModal()">
             <i data-lucide="x" class="w-3.5 h-3.5"></i>
           </button>
         </div>
 
-        <div class="px-6 pt-2 pb-6 space-y-4 overflow-y-auto">
+        <form onsubmit="event.preventDefault(); handleCreateAccount();" class="px-6 pt-2 pb-6 space-y-4 overflow-y-auto">
+          <div id="add-account-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
           <div class="space-y-3 mt-1">
             <!-- Account Name -->
             <div class="space-y-1">
-              <label class="text-[11px] font-semibold text-slate-600">Account Name</label>
-              <input type="text" placeholder="e.g. BPI Savings" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400" />
+              <label for="account-name-input" class="text-[11px] font-semibold text-slate-600">Account Name</label>
+              <input id="account-name-input" type="text" placeholder="e.g. BPI Savings, GCash" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400" />
             </div>
 
             <div class="grid grid-cols-2 gap-3">
               <!-- Account Type -->
               <div class="space-y-1">
-                <label class="text-[11px] font-semibold text-slate-600">Account Type</label>
+                <label for="account-type-select" class="text-[11px] font-semibold text-slate-600">Account Type</label>
                 <div class="relative">
-                  <select class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
+                  <select id="account-type-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
                     <option value="savings">Savings</option>
                     <option value="wallet">E-Wallet</option>
                     <option value="cash">Cash</option>
@@ -182,9 +136,9 @@
 
               <!-- Owner -->
               <div class="space-y-1">
-                <label class="text-[11px] font-semibold text-slate-600">Owner</label>
+                <label for="account-owner-select" class="text-[11px] font-semibold text-slate-600">Owner</label>
                 <div class="relative">
-                  <select class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
+                  <select id="account-owner-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
                     <option value="joint">Joint</option>
                     <option value="marco">Marco</option>
                     <option value="chai">Chai</option>
@@ -196,40 +150,51 @@
 
             <!-- Initial Balance -->
             <div class="space-y-1">
-              <label class="text-[11px] font-semibold text-slate-600">Initial Balance</label>
+              <label for="account-balance-input" class="text-[11px] font-semibold text-slate-600">Initial Balance</label>
               <div class="flex items-center w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus-within:border-[#006e49] focus-within:ring-1 focus-within:ring-[#006e49]">
                 <span class="text-slate-400 font-bold mr-2 text-[12px]">₱</span>
-                <input type="number" placeholder="0.00" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none placeholder:text-slate-400" />
+                <input id="account-balance-input" type="number" step="0.01" min="0" placeholder="0.00" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none placeholder:text-slate-400" />
               </div>
             </div>
           </div>
 
-          <button class="w-full bg-[#006e49] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2" onclick="toggleAddAccountModal()">
+          <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2 transition-colors">
             Create Account
           </button>
-        </div>
+        </form>
       </div>
 
-      <!-- Track Modal Backdrop -->
+      <!-- ===================== TRACK TRANSACTION MODAL ===================== -->
       <div id="track-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[60] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="toggleTrackModal()"></div>
 
-      <!-- Track Modal Content -->
       <div id="track-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[70] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
         <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
 
         <div class="flex justify-between items-center px-6 py-2 shrink-0">
           <h2 class="text-[15px] font-bold text-slate-800">Track Transaction</h2>
-          <button class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleTrackModal()">
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleTrackModal()">
             <i data-lucide="x" class="w-3.5 h-3.5"></i>
           </button>
         </div>
 
-        <div class="px-6 pt-2 pb-6 space-y-4 overflow-y-auto">
+        <form onsubmit="event.preventDefault(); handleSaveTransaction();" class="px-6 pt-2 pb-6 space-y-4 overflow-y-auto">
+          <!-- No-accounts helper banner -->
+          <div id="track-no-account-banner" class="hidden bg-[#fff8eb] border border-[#f5d59c] rounded-xl p-3 flex items-center justify-between gap-2">
+            <div class="text-[11px] text-[#784d12] font-semibold leading-snug">
+              Add an account first to track balances.
+            </div>
+            <button type="button" onclick="openAddAccountFromTrack()" class="shrink-0 bg-[#006e49] text-white text-[11px] font-bold px-3 py-1.5 rounded-lg">
+              + Add Account
+            </button>
+          </div>
+
+          <div id="track-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
           <!-- Type Toggle -->
           <div class="flex bg-slate-100 rounded-xl p-1 relative mt-1">
             <div id="type-indicator" class="absolute left-1 top-1 bottom-1 w-[calc(50%-4px)] bg-white rounded-lg shadow-sm transition-transform duration-300"></div>
-            <button class="flex-1 py-1.5 text-[11px] font-bold text-slate-800 relative z-10" onclick="setTrackType('expense')">Expense</button>
-            <button class="flex-1 py-1.5 text-[11px] font-bold text-slate-500 relative z-10" onclick="setTrackType('income')">Income</button>
+            <button type="button" id="track-btn-expense" class="flex-1 py-1.5 text-[11px] font-bold text-slate-800 relative z-10" onclick="setTrackType('expense')">Expense</button>
+            <button type="button" id="track-btn-income" class="flex-1 py-1.5 text-[11px] font-bold text-slate-500 relative z-10" onclick="setTrackType('income')">Income</button>
           </div>
 
           <!-- Amount -->
@@ -237,19 +202,17 @@
             <span class="text-[11px] text-slate-500 font-semibold mb-1">Amount</span>
             <div class="flex items-center text-2xl font-bold text-slate-800">
               <span class="text-[13px] mr-1 text-slate-400">₱</span>
-              <input type="number" placeholder="0.00" class="w-full max-w-[150px] text-center bg-transparent outline-none placeholder:text-slate-300" />
+              <input id="track-amount-input" type="number" step="0.01" min="0.01" placeholder="0.00" class="w-full max-w-[160px] text-center bg-transparent outline-none placeholder:text-slate-300" />
             </div>
           </div>
 
           <div class="grid grid-cols-2 gap-3">
             <!-- Account -->
             <div class="space-y-1">
-              <label class="text-[11px] font-semibold text-slate-600">Account</label>
+              <label for="track-account-select" class="text-[11px] font-semibold text-slate-600">Account</label>
               <div class="relative">
-                <select class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
-                  <option value="joint">Joint Account</option>
-                  <option value="marco">Marco's Wallet</option>
-                  <option value="chai">Chai's Wallet</option>
+                <select id="track-account-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
+                  <option value="">No accounts yet</option>
                 </select>
                 <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
               </div>
@@ -257,9 +220,9 @@
 
             <!-- Member (Who paid/earned) -->
             <div class="space-y-1">
-              <label class="text-[11px] font-semibold text-slate-600">Member</label>
+              <label for="track-member-select" class="text-[11px] font-semibold text-slate-600">Member</label>
               <div class="relative">
-                <select class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
+                <select id="track-member-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
                   <option value="both">Both (Shared)</option>
                   <option value="marco">Marco</option>
                   <option value="chai">Chai</option>
@@ -272,9 +235,9 @@
           <div class="grid grid-cols-2 gap-3">
             <!-- Responsibility Toggle -->
             <div id="responsibility-wrapper" class="space-y-1">
-              <label class="text-[11px] font-semibold text-slate-600">Responsibility</label>
+              <label for="track-responsibility-select" class="text-[11px] font-semibold text-slate-600">Responsibility</label>
               <div class="relative">
-                <select class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
+                <select id="track-responsibility-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
                   <option value="shared">Shared Expense</option>
                   <option value="personal">Personal Expense</option>
                 </select>
@@ -284,9 +247,9 @@
 
             <!-- Recurring Toggle -->
             <div class="space-y-1">
-              <label class="text-[11px] font-semibold text-slate-600">Frequency</label>
+              <label for="track-frequency-select" class="text-[11px] font-semibold text-slate-600">Frequency</label>
               <div class="relative">
-                <select class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
+                <select id="track-frequency-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
                   <option value="oneoff">One-off</option>
                   <option value="monthly">Monthly</option>
                   <option value="weekly">Weekly</option>
@@ -298,7 +261,7 @@
 
           <!-- Category -->
           <div class="space-y-1">
-            <label class="text-[11px] font-semibold text-slate-600">Category</label>
+            <label for="category-select" class="text-[11px] font-semibold text-slate-600">Category</label>
             <div class="relative">
               <select id="category-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49]">
                 <optgroup label="Income">
@@ -307,12 +270,12 @@
                   <option value="other_income">Other Income</option>
                 </optgroup>
                 <optgroup label="Expense">
-                  <option value="food">Food & Dining</option>
+                  <option value="food">Food &amp; Dining</option>
                   <option value="transport">Transportation</option>
                   <option value="shopping">Shopping</option>
-                  <option value="bills">Bills & Utilities</option>
+                  <option value="bills">Bills &amp; Utilities</option>
                   <option value="entertainment">Entertainment</option>
-                  <option value="rent">Rent/Mortgage</option>
+                  <option value="rent">Rent / Mortgage</option>
                   <option value="hobbies">Hobbies</option>
                 </optgroup>
               </select>
@@ -322,241 +285,300 @@
 
           <!-- Note -->
           <div class="space-y-1">
-            <label class="text-[11px] font-semibold text-slate-600">Note (Optional)</label>
-            <input type="text" placeholder="What was this for?" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400" />
+            <label for="track-note-input" class="text-[11px] font-semibold text-slate-600">Note (Optional)</label>
+            <input id="track-note-input" type="text" placeholder="What was this for?" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400" />
           </div>
 
-          <button class="w-full bg-[#006e49] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2" onclick="toggleTrackModal()">
+          <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2 transition-colors">
             Save Transaction
           </button>
+        </form>
+      </div>
+
+      <!-- ===================== TRANSFER MODAL ===================== -->
+      <div id="transfer-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="toggleTransferModal()"></div>
+
+      <div id="transfer-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <h2 class="text-[15px] font-bold text-slate-800">Transfer Between Accounts</h2>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleTransferModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <form onsubmit="event.preventDefault(); handleTransfer();" class="px-6 pt-2 pb-6 space-y-4 overflow-y-auto">
+          <div id="transfer-needs-accounts" class="hidden bg-slate-50 border border-slate-200 rounded-2xl p-5 text-center">
+            <p class="text-[13px] font-bold text-slate-700">Need at least 2 accounts</p>
+            <p class="text-[11px] text-slate-500 mt-1 mb-3">Create two accounts to transfer funds between them.</p>
+            <button type="button" onclick="toggleTransferModal(); toggleAddAccountModal();" class="bg-[#006e49] text-white text-[12px] font-bold px-4 py-2 rounded-xl">
+              + Add Account
+            </button>
+          </div>
+
+          <div id="transfer-form-fields" class="space-y-3">
+            <div id="transfer-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div class="space-y-1">
+                <label for="transfer-from-select" class="text-[11px] font-semibold text-slate-600">From Account</label>
+                <div class="relative">
+                  <select id="transfer-from-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8"></select>
+                  <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                </div>
+              </div>
+              <div class="space-y-1">
+                <label for="transfer-to-select" class="text-[11px] font-semibold text-slate-600">To Account</label>
+                <div class="relative">
+                  <select id="transfer-to-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8"></select>
+                  <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label for="transfer-amount-input" class="text-[11px] font-semibold text-slate-600">Amount</label>
+              <div class="flex items-center w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus-within:border-[#006e49] focus-within:ring-1 focus-within:ring-[#006e49]">
+                <span class="text-slate-400 font-bold mr-2 text-[12px]">₱</span>
+                <input id="transfer-amount-input" type="number" step="0.01" min="0.01" placeholder="0.00" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none placeholder:text-slate-400" />
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label for="transfer-note-input" class="text-[11px] font-semibold text-slate-600">Note (Optional)</label>
+              <input id="transfer-note-input" type="text" placeholder="e.g. Monthly savings transfer" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] placeholder:text-slate-400" />
+            </div>
+
+            <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2 transition-colors">
+              Transfer Funds
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- ===================== NEW GOAL MODAL ===================== -->
+      <div id="new-goal-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="toggleNewGoalModal()"></div>
+
+      <div id="new-goal-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <h2 class="text-[15px] font-bold text-slate-800">Create Savings Goal</h2>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleNewGoalModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <form onsubmit="event.preventDefault(); handleCreateGoal();" class="px-6 pt-2 pb-6 space-y-3.5 overflow-y-auto">
+          <div id="new-goal-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
+          <div class="space-y-1">
+            <label for="goal-name-input" class="text-[11px] font-semibold text-slate-600">Goal Name</label>
+            <input id="goal-name-input" type="text" placeholder="e.g. Emergency Fund, Japan Trip" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400" />
+          </div>
+
+          <div class="space-y-1">
+            <label for="goal-desc-input" class="text-[11px] font-semibold text-slate-600">Description (Optional)</label>
+            <input id="goal-desc-input" type="text" placeholder="e.g. 6-month safety cushion" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label for="goal-target-input" class="text-[11px] font-semibold text-slate-600">Target Amount</label>
+              <div class="flex items-center w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus-within:border-[#006e49]">
+                <span class="text-slate-400 font-bold mr-1.5 text-[12px]">₱</span>
+                <input id="goal-target-input" type="number" step="0.01" min="1" placeholder="10000" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none placeholder:text-slate-400" />
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label for="goal-pace-input" class="text-[11px] font-semibold text-slate-600">Monthly Pace (Opt.)</label>
+              <div class="flex items-center w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus-within:border-[#006e49]">
+                <span class="text-slate-400 font-bold mr-1.5 text-[12px]">₱</span>
+                <input id="goal-pace-input" type="number" step="0.01" min="0" placeholder="0" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none placeholder:text-slate-400" />
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5">
+            <div class="space-y-1">
+              <label for="goal-priority-select" class="text-[11px] font-semibold text-slate-600">Category</label>
+              <div class="relative">
+                <select id="goal-priority-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2.5 text-[11px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] pr-6">
+                  <option value="high">High Priority</option>
+                  <option value="long">Long Term</option>
+                  <option value="short">Short Term</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label for="goal-joint-select" class="text-[11px] font-semibold text-slate-600">Type</label>
+              <div class="relative">
+                <select id="goal-joint-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2.5 text-[11px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] pr-6">
+                  <option value="joint">Joint Goal</option>
+                  <option value="personal">Personal</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label for="goal-icon-select" class="text-[11px] font-semibold text-slate-600">Icon</label>
+              <div class="relative">
+                <select id="goal-icon-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2.5 text-[11px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] pr-6">
+                  <option value="shield">Shield</option>
+                  <option value="plane">Travel</option>
+                  <option value="car">Car</option>
+                  <option value="laptop">Tech</option>
+                  <option value="home">Home</option>
+                  <option value="piggy-bank">Savings</option>
+                  <option value="gift">Gift</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2 transition-colors">
+            Create Goal
+          </button>
+        </form>
+      </div>
+
+      <!-- ===================== GOAL DEPOSIT MODAL ===================== -->
+      <div id="goal-deposit-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeGoalDepositModal()"></div>
+
+      <div id="goal-deposit-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <h2 id="goal-deposit-title" class="text-[15px] font-bold text-slate-800 truncate pr-2">Deposit to Goal</h2>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500 shrink-0" onclick="closeGoalDepositModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <form onsubmit="event.preventDefault(); handleGoalDeposit();" class="px-6 pt-2 pb-6 space-y-4 overflow-y-auto">
+          <div id="goal-deposit-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
+          <div class="flex flex-col items-center py-2">
+            <span class="text-[11px] text-slate-500 font-semibold mb-1">Deposit Amount</span>
+            <div class="flex items-center text-2xl font-bold text-slate-800">
+              <span class="text-[13px] mr-1 text-slate-400">₱</span>
+              <input id="goal-deposit-amount-input" type="number" step="0.01" min="0.01" placeholder="0.00" class="w-full max-w-[160px] text-center bg-transparent outline-none placeholder:text-slate-300" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label for="goal-deposit-account-select" class="text-[11px] font-semibold text-slate-600">Deduct From</label>
+              <div class="relative">
+                <select id="goal-deposit-account-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                  <option value="">External / Cash</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label for="goal-deposit-contributor-select" class="text-[11px] font-semibold text-slate-600">Contributor</label>
+              <div class="relative">
+                <select id="goal-deposit-contributor-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                  <option value="split">Split 50/50</option>
+                  <option value="marco">Marco</option>
+                  <option value="chai">Chai</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2 transition-colors">
+            Confirm Deposit
+          </button>
+        </form>
+      </div>
+
+      <!-- ===================== SETTLEMENT DETAILS MODAL ===================== -->
+      <div id="settlement-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="toggleSettlementModal()"></div>
+
+      <div id="settlement-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <h2 class="text-[15px] font-bold text-slate-800">Shared Balance Details</h2>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleSettlementModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <div class="px-6 pt-2 pb-6 space-y-4 overflow-y-auto">
+          <div id="settlement-modal-summary" class="bg-[#eef3fb] rounded-2xl p-4 text-center"></div>
+          <div id="settlement-modal-list" class="space-y-2.5 max-h-60 overflow-y-auto"></div>
+          <button type="button" id="settlement-modal-settle-btn" onclick="handleSettleUp(); toggleSettlementModal();" class="w-full bg-[#1c3f60] hover:bg-[#15314b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md transition-colors">
+            Mark as Settled
+          </button>
+        </div>
+      </div>
+
+      <!-- ===================== MORE / QUICK ACTIONS DRAWER ===================== -->
+      <div id="more-drawer-backdrop" class="absolute inset-0 bg-slate-900/40 z-[60] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="toggleMoreDrawer()"></div>
+
+      <div id="more-drawer" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[70] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <h2 class="text-[15px] font-bold text-slate-800">Quick Actions</h2>
+          <button type="button" class="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleMoreDrawer()">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="px-6 pt-2 pb-8 space-y-2.5 overflow-y-auto">
+          <button type="button" onclick="toggleMoreDrawer(); toggleAddAccountModal();" class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-left transition-colors">
+            <div class="w-10 h-10 bg-[#e0faee] rounded-xl flex items-center justify-center shrink-0">
+              <i data-lucide="landmark" class="w-5 h-5 text-[#006e49]"></i>
+            </div>
+            <div>
+              <p class="text-[13px] font-bold text-slate-800">Add New Account</p>
+              <p class="text-[11px] text-slate-500">Create a bank, e-wallet, cash, or credit account</p>
+            </div>
+          </button>
+
+          <button type="button" onclick="toggleMoreDrawer(); toggleNewGoalModal();" class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-left transition-colors">
+            <div class="w-10 h-10 bg-[#fbdfb7] rounded-xl flex items-center justify-center shrink-0">
+              <i data-lucide="target" class="w-5 h-5 text-[#613601]"></i>
+            </div>
+            <div>
+              <p class="text-[13px] font-bold text-slate-800">Create Savings Goal</p>
+              <p class="text-[11px] text-slate-500">Set up a personal or joint milestone</p>
+            </div>
+          </button>
+
+          <button type="button" onclick="toggleMoreDrawer(); toggleTransferModal();" class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-left transition-colors">
+            <div class="w-10 h-10 bg-[#d1ddf8] rounded-xl flex items-center justify-center shrink-0">
+              <i data-lucide="repeat" class="w-5 h-5 text-[#294c6f]"></i>
+            </div>
+            <div>
+              <p class="text-[13px] font-bold text-slate-800">Transfer Funds</p>
+              <p class="text-[11px] text-slate-500">Move money between your accounts</p>
+            </div>
+          </button>
+
+          <div class="pt-2 border-t border-slate-100">
+            <p class="text-[11px] text-slate-400 text-center mb-2">Session-only mode: data clears automatically on page refresh.</p>
+            <button type="button" onclick="resetSessionData()" class="w-full flex items-center justify-center gap-2 p-3 rounded-xl bg-[#fbe7e6] hover:bg-[#f8d5d3] text-[#c93b32] text-[12px] font-bold transition-colors">
+              <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Clear All Session Data
+            </button>
+          </div>
         </div>
       </div>
 
     </div>
 
-
-    <script>
-        // Modal logic
-
-        function selectAccount(accountId, name, balance, label) {
-            // Remove active styles from all
-            document.querySelectorAll('.account-item').forEach(item => {
-                item.classList.remove('border-[#006e49]');
-                item.classList.add('border-transparent');
-                item.classList.remove('bg-slate-50');
-            });
-
-            // Add active styles to selected
-            const selectedItem = document.getElementById('account-item-' + accountId);
-            if (selectedItem) {
-                selectedItem.classList.remove('border-transparent');
-                selectedItem.classList.add('border-[#006e49]');
-                selectedItem.classList.add('bg-slate-50');
-            }
-
-            // Update dashboard if it's currently loaded
-            const dashboardTitle = document.getElementById('dashboard-account-title');
-            const dashboardBalance = document.getElementById('dashboard-account-balance');
-
-            if (dashboardTitle && dashboardBalance) {
-                dashboardTitle.textContent = label;
-                dashboardBalance.textContent = balance;
-            }
-
-            // Optional: Store in global variable or localStorage so it persists across page loads
-            window.currentSelectedAccount = { accountId, name, balance, label };
-
-            // Close drawer after selection
-            toggleSavingsDrawer();
-        }
-
-        function toggleSavingsDrawer() {
-            const drawer = document.getElementById('savings-drawer');
-            const backdrop = document.getElementById('savings-drawer-backdrop');
-
-            if (drawer.classList.contains('translate-y-full')) {
-                drawer.classList.remove('translate-y-full');
-                backdrop.classList.remove('opacity-0', 'pointer-events-none');
-            } else {
-                drawer.classList.add('translate-y-full');
-                backdrop.classList.add('opacity-0', 'pointer-events-none');
-            }
-        }
-
-        function toggleAddAccountModal() {
-            const modal = document.getElementById('add-account-modal');
-            const backdrop = document.getElementById('add-account-modal-backdrop');
-
-            if (modal.classList.contains('translate-y-full')) {
-                // Open
-                modal.classList.remove('translate-y-full');
-                backdrop.classList.remove('opacity-0', 'pointer-events-none');
-            } else {
-                // Close
-                modal.classList.add('translate-y-full');
-                backdrop.classList.add('opacity-0', 'pointer-events-none');
-            }
-        }
-
-        function toggleTrackModal() {
-            const modal = document.getElementById('track-modal');
-            const backdrop = document.getElementById('track-modal-backdrop');
-
-            if (modal.classList.contains('translate-y-full')) {
-                // Open
-                modal.classList.remove('translate-y-full');
-                backdrop.classList.remove('opacity-0', 'pointer-events-none');
-            } else {
-                // Close
-                modal.classList.add('translate-y-full');
-                backdrop.classList.add('opacity-0', 'pointer-events-none');
-            }
-        }
-
-        function setTrackType(type) {
-            const indicator = document.getElementById('type-indicator');
-            const buttons = indicator.parentElement.querySelectorAll('button');
-            const responsibilityWrapper = document.getElementById('responsibility-wrapper');
-            const categorySelect = document.getElementById('category-select');
-
-            if (type === 'expense') {
-                indicator.style.transform = 'translateX(0)';
-                buttons[0].classList.replace('text-slate-500', 'text-slate-800');
-                buttons[1].classList.replace('text-slate-800', 'text-slate-500');
-
-                // Show Responsibility
-                if (responsibilityWrapper) {
-                    responsibilityWrapper.classList.remove('hidden');
-                }
-
-                // Show only Expense categories
-                if (categorySelect) {
-                    Array.from(categorySelect.querySelectorAll('optgroup')).forEach(optGroup => {
-                        if (optGroup.label === 'Expense') {
-                            optGroup.style.display = '';
-                            optGroup.disabled = false;
-                        } else {
-                            optGroup.style.display = 'none';
-                            optGroup.disabled = true;
-                        }
-                    });
-                    const firstExpense = categorySelect.querySelector('optgroup[label="Expense"] option');
-                    if (firstExpense) firstExpense.selected = true;
-                }
-            } else {
-                indicator.style.transform = 'translateX(100%)';
-                buttons[1].classList.replace('text-slate-500', 'text-slate-800');
-                buttons[0].classList.replace('text-slate-800', 'text-slate-500');
-
-                // Hide Responsibility
-                if (responsibilityWrapper) {
-                    responsibilityWrapper.classList.add('hidden');
-                }
-
-                // Show only Income categories
-                if (categorySelect) {
-                    Array.from(categorySelect.querySelectorAll('optgroup')).forEach(optGroup => {
-                        if (optGroup.label === 'Income') {
-                            optGroup.style.display = '';
-                            optGroup.disabled = false;
-                        } else {
-                            optGroup.style.display = 'none';
-                            optGroup.disabled = true;
-                        }
-                    });
-                    const firstIncome = categorySelect.querySelector('optgroup[label="Income"] option');
-                    if (firstIncome) firstIncome.selected = true;
-                }
-            }
-        }
-
-        // Initialize lucide icons for the static parts
-        lucide.createIcons();
-
-                // Initialize default track state
-        setTrackType('expense');
-
-        // Initialize default selected account
-        window.currentSelectedAccount = {
-            accountId: 'joint',
-            name: 'BDO Joint Account',
-            balance: '₱124,500.00',
-            label: 'Total Joint Balance'
-        };
-
-
-        // Page loader function
-        async function loadPage(pageName, title, element) {
-            try {
-                const response = await fetch(`./${pageName}.html`);
-                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-                const html = await response.text();
-
-                document.getElementById('app-content').innerHTML = html;
-                document.getElementById('header-title').textContent = title;
-
-                // Update nav styles
-                document.querySelectorAll('.nav-item').forEach(item => {
-                    item.classList.remove('text-[#006e49]');
-                    item.classList.add('text-slate-500');
-                    item.classList.remove('active-nav');
-
-                    // Reset icons
-                    const icon = item.querySelector('.nav-icon');
-                    if (icon) {
-                        icon.classList.remove('fill-[#006e49]', 'text-white', 'stroke-[1.5]');
-                    }
-
-                    const text = item.querySelector('span');
-                    if (text) {
-                        text.classList.remove('font-bold');
-                        text.classList.add('font-semibold');
-                    }
-                });
-
-                if (element) {
-                    element.classList.remove('text-slate-500');
-                    element.classList.add('text-[#006e49]', 'active-nav');
-
-                    const icon = element.querySelector('.nav-icon');
-                    if (icon) {
-                        icon.classList.add('fill-[#006e49]', 'text-white', 'stroke-[1.5]');
-                    }
-
-                    const text = element.querySelector('span');
-                    if (text) {
-                        text.classList.remove('font-semibold');
-                        text.classList.add('font-bold');
-                    }
-                }
-
-                                // Re-initialize icons for loaded content
-                lucide.createIcons();
-
-                // If dashboard is loaded, apply the currently selected account
-                if (pageName === 'dashboard' && window.currentSelectedAccount) {
-                    const dashboardTitle = document.getElementById('dashboard-account-title');
-                    const dashboardBalance = document.getElementById('dashboard-account-balance');
-                    if (dashboardTitle && dashboardBalance) {
-                        dashboardTitle.textContent = window.currentSelectedAccount.label;
-                        dashboardBalance.textContent = window.currentSelectedAccount.balance;
-                    }
-                }
-            } catch (error) {
-                console.error('Error loading page:', error);
-                document.getElementById('app-content').innerHTML = `
-                    <div class="flex items-center justify-center h-full p-4 text-center text-slate-500">
-                        <p>Error loading ${title}. Please try again.</p>
-                    </div>
-                `;
-            }
-        }
-
-        // Load default page
-        window.addEventListener('DOMContentLoaded', () => {
-            const defaultNav = document.querySelector('.active-nav');
-            loadPage('dashboard', 'Dashboard', defaultNav);
-        });
-    </script>
+    <script src="./app.js"></script>
 </body>
 </html>

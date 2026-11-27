@@ -1,0 +1,1918 @@
+// ============================================================================
+// Vault — Budget Tracker (In-Memory Only, Blank State on Every Page Refresh)
+// ============================================================================
+// NOTE: Intentionally does NOT use localStorage, sessionStorage, cookies, or
+// IndexedDB. All data lives strictly in memory and resets on browser refresh.
+
+const AVATARS = {
+  marco: 'https://i.pravatar.cc/100?img=11',
+  chai: 'https://i.pravatar.cc/100?img=47',
+};
+
+const CATEGORY_META = {
+  // Income
+  salary_primary: { label: 'Primary Salary', icon: 'briefcase', bg: '#e0faee', color: '#006e49' },
+  salary_side: { label: 'Side-Project Revenue', icon: 'sparkles', bg: '#d1ddf8', color: '#294c6f' },
+  other_income: { label: 'Other Income', icon: 'arrow-down-left', bg: '#e0faee', color: '#006e49' },
+  // Expense
+  food: { label: 'Food & Dining', icon: 'utensils', bg: '#e0faee', color: '#006e49', chartColor: '#006e49' },
+  transport: { label: 'Transportation', icon: 'car', bg: '#fbdfb7', color: '#a86500', chartColor: '#a86500' },
+  shopping: { label: 'Shopping', icon: 'shopping-bag', bg: '#fbe7e6', color: '#c93b32', chartColor: '#c93b32' },
+  bills: { label: 'Bills & Utilities', icon: 'zap', bg: '#fff3cd', color: '#b97a00', chartColor: '#d97706' },
+  entertainment: { label: 'Entertainment', icon: 'film', bg: '#ede9fe', color: '#6d28d9', chartColor: '#7c3aed' },
+  rent: { label: 'Rent / Mortgage', icon: 'home', bg: '#fbe7e6', color: '#b91c1c', chartColor: '#b91c1c' },
+  hobbies: { label: 'Hobbies', icon: 'gamepad-2', bg: '#d1ddf8', color: '#4a5a7b', chartColor: '#4a5a7b' },
+};
+
+const ACCOUNT_TYPE_LABELS = {
+  savings: 'Savings Account',
+  wallet: 'E-Wallet',
+  cash: 'Cash',
+  credit: 'Credit Card',
+};
+
+const GOAL_ICON_THEMES = {
+  shield: { bg: '#e0faee', color: '#006e49', bar: '#006e49' },
+  plane: { bg: '#d1ddf8', color: '#4a5a7b', bar: '#4a5a7b' },
+  car: { bg: '#fbdfb7', color: '#613601', bar: '#a86500' },
+  laptop: { bg: '#d1ddf8', color: '#294c6f', bar: '#00895c' },
+  home: { bg: '#fbe7e6', color: '#c93b32', bar: '#c93b32' },
+  'piggy-bank': { bg: '#a3f3cc', color: '#006e49', bar: '#00895c' },
+  gift: { bg: '#ede9fe', color: '#6d28d9', bar: '#7c3aed' },
+};
+
+const PRIORITY_LABELS = {
+  high: { text: 'High Priority', bg: '#ebd1b3', color: '#784d12' },
+  long: { text: 'Long Term', bg: '#d1ddf8', color: '#1c3f60' },
+  short: { text: 'Short Term', bg: '#b7efd7', color: '#00472f' },
+};
+
+// Pure in-memory state factory (blank on load / refresh)
+function createInitialState() {
+  return {
+    accounts: [],
+    selectedAccountId: 'all',
+    transactions: [],
+    goals: [],
+    goalContributionsCount: 0,
+    goalFilter: 'all',
+    activities: [],
+    activityFilter: 'all',
+    analyticsRange: 6,
+    spendingScope: 'all', // 'all' | 'shared'
+    currentPage: 'dashboard',
+    trackType: 'expense',
+    activeGoalDepositId: null,
+    returnToTrackAfterAddAccount: false,
+    nextId: 1,
+  };
+}
+
+let state = createInitialState();
+let toastTimer = null;
+
+// ============================================================================
+// Formatting & Utilities
+// ============================================================================
+
+function generateId(prefix) {
+  return `${prefix}_${state.nextId++}`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatCurrency(amount, showDecimals = true) {
+  const num = Number(amount) || 0;
+  const abs = Math.abs(num);
+  const formatted = abs.toLocaleString('en-PH', {
+    minimumFractionDigits: showDecimals ? 2 : 0,
+    maximumFractionDigits: showDecimals ? 2 : 0,
+  });
+  return `${num < 0 ? '-' : ''}₱${formatted}`;
+}
+
+function formatCompactCurrency(amount) {
+  const num = Number(amount) || 0;
+  const sign = num < 0 ? '-' : '';
+  const abs = Math.abs(num);
+  if (abs >= 1_000_000) return `${sign}₱${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}₱${(abs / 1_000).toFixed(1)}k`;
+  return `${sign}₱${abs.toLocaleString('en-PH', { maximumFractionDigits: 0 })}`;
+}
+
+function formatTimestamp(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  const now = new Date();
+  const diffSec = Math.floor((now - d) / 1000);
+  if (diffSec < 60) return 'Just now';
+  const timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return `Today, ${timeStr}`;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + `, ${timeStr}`;
+}
+
+function getCurrentMonthYearLabel() {
+  return new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
+function getMemberLabel(member) {
+  if (member === 'marco') return 'Marco';
+  if (member === 'chai') return 'Chai';
+  return 'Both';
+}
+
+function showToast(message) {
+  const toast = document.getElementById('app-toast');
+  const textEl = document.getElementById('app-toast-text');
+  if (!toast || !textEl) return;
+  textEl.textContent = message;
+  toast.classList.remove('opacity-0', 'translate-y-2', 'pointer-events-none');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.add('opacity-0', 'translate-y-2', 'pointer-events-none');
+  }, 2400);
+}
+
+function showFormError(elId, msg) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+  } else {
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+}
+
+function refreshIcons() {
+  if (window.lucide) {
+    window.lucide.createIcons();
+  }
+}
+
+// ============================================================================
+// Modal & Drawer Helpers
+// ============================================================================
+
+function openSheet(modalId, backdropId) {
+  const modal = document.getElementById(modalId);
+  const backdrop = document.getElementById(backdropId);
+  if (!modal || !backdrop) return;
+  modal.classList.remove('translate-y-full');
+  backdrop.classList.remove('opacity-0', 'pointer-events-none');
+}
+
+function closeSheet(modalId, backdropId) {
+  const modal = document.getElementById(modalId);
+  const backdrop = document.getElementById(backdropId);
+  if (!modal || !backdrop) return;
+  modal.classList.add('translate-y-full');
+  backdrop.classList.add('opacity-0', 'pointer-events-none');
+}
+
+function isSheetOpen(modalId) {
+  const modal = document.getElementById(modalId);
+  return modal ? !modal.classList.contains('translate-y-full') : false;
+}
+
+function toggleSavingsDrawer() {
+  if (isSheetOpen('savings-drawer')) {
+    closeSheet('savings-drawer', 'savings-drawer-backdrop');
+  } else {
+    renderSavingsDrawer();
+    openSheet('savings-drawer', 'savings-drawer-backdrop');
+  }
+}
+
+function toggleAddAccountModal() {
+  if (isSheetOpen('add-account-modal')) {
+    closeSheet('add-account-modal', 'add-account-modal-backdrop');
+    state.returnToTrackAfterAddAccount = false;
+  } else {
+    showFormError('add-account-error', '');
+    openSheet('add-account-modal', 'add-account-modal-backdrop');
+    setTimeout(() => document.getElementById('account-name-input')?.focus(), 180);
+  }
+}
+
+function openAddAccountFromDrawer() {
+  closeSheet('savings-drawer', 'savings-drawer-backdrop');
+  toggleAddAccountModal();
+}
+
+function openAddAccountFromTrack() {
+  state.returnToTrackAfterAddAccount = true;
+  closeSheet('track-modal', 'track-modal-backdrop');
+  toggleAddAccountModal();
+}
+
+function toggleTrackModal() {
+  if (isSheetOpen('track-modal')) {
+    closeSheet('track-modal', 'track-modal-backdrop');
+  } else {
+    showFormError('track-error', '');
+    syncAccountSelects();
+    openSheet('track-modal', 'track-modal-backdrop');
+  }
+}
+
+function openTrackModalWithType(type) {
+  setTrackType(type);
+  showFormError('track-error', '');
+  syncAccountSelects();
+  // Pre-select currently active account on dashboard if a specific one is selected
+  const select = document.getElementById('track-account-select');
+  if (select && state.selectedAccountId !== 'all') {
+    select.value = state.selectedAccountId;
+  }
+  openSheet('track-modal', 'track-modal-backdrop');
+}
+
+function toggleTransferModal() {
+  if (isSheetOpen('transfer-modal')) {
+    closeSheet('transfer-modal', 'transfer-modal-backdrop');
+  } else {
+    showFormError('transfer-error', '');
+    syncAccountSelects();
+    const needsEl = document.getElementById('transfer-needs-accounts');
+    const fieldsEl = document.getElementById('transfer-form-fields');
+    if (state.accounts.length < 2) {
+      needsEl?.classList.remove('hidden');
+      fieldsEl?.classList.add('hidden');
+    } else {
+      needsEl?.classList.add('hidden');
+      fieldsEl?.classList.remove('hidden');
+      const fromSel = document.getElementById('transfer-from-select');
+      const toSel = document.getElementById('transfer-to-select');
+      if (fromSel && toSel && state.accounts.length >= 2) {
+        fromSel.value = state.accounts[0].id;
+        toSel.value = state.accounts[1].id;
+      }
+    }
+    openSheet('transfer-modal', 'transfer-modal-backdrop');
+  }
+}
+
+function toggleNewGoalModal() {
+  if (isSheetOpen('new-goal-modal')) {
+    closeSheet('new-goal-modal', 'new-goal-modal-backdrop');
+  } else {
+    showFormError('new-goal-error', '');
+    openSheet('new-goal-modal', 'new-goal-modal-backdrop');
+    setTimeout(() => document.getElementById('goal-name-input')?.focus(), 180);
+  }
+}
+
+function openGoalDepositModal(goalId) {
+  const goal = state.goals.find((g) => g.id === goalId);
+  if (!goal) return;
+  state.activeGoalDepositId = goalId;
+  showFormError('goal-deposit-error', '');
+  syncAccountSelects();
+
+  const titleEl = document.getElementById('goal-deposit-title');
+  if (titleEl) titleEl.textContent = `Deposit to ${goal.name}`;
+
+  const contributorSel = document.getElementById('goal-deposit-contributor-select');
+  if (contributorSel) {
+    contributorSel.value = goal.isJoint ? 'split' : 'marco';
+  }
+  const amountInput = document.getElementById('goal-deposit-amount-input');
+  if (amountInput) amountInput.value = '';
+
+  openSheet('goal-deposit-modal', 'goal-deposit-modal-backdrop');
+  setTimeout(() => amountInput?.focus(), 180);
+}
+
+function closeGoalDepositModal() {
+  state.activeGoalDepositId = null;
+  closeSheet('goal-deposit-modal', 'goal-deposit-modal-backdrop');
+}
+
+function toggleSettlementModal() {
+  if (isSheetOpen('settlement-modal')) {
+    closeSheet('settlement-modal', 'settlement-modal-backdrop');
+  } else {
+    renderSettlementModal();
+    openSheet('settlement-modal', 'settlement-modal-backdrop');
+  }
+}
+
+function toggleMoreDrawer() {
+  if (isSheetOpen('more-drawer')) {
+    closeSheet('more-drawer', 'more-drawer-backdrop');
+  } else {
+    openSheet('more-drawer', 'more-drawer-backdrop');
+  }
+}
+
+// ============================================================================
+// Account Management
+// ============================================================================
+
+function getAccountById(id) {
+  return state.accounts.find((a) => a.id === id) || null;
+}
+
+function getTotalBalance() {
+  return state.accounts.reduce((sum, acc) => sum + acc.balance, 0);
+}
+
+function syncAccountSelects() {
+  const trackSel = document.getElementById('track-account-select');
+  const noAcctBanner = document.getElementById('track-no-account-banner');
+  const fromSel = document.getElementById('transfer-from-select');
+  const toSel = document.getElementById('transfer-to-select');
+  const goalAcctSel = document.getElementById('goal-deposit-account-select');
+
+  if (state.accounts.length === 0) {
+    if (trackSel) {
+      trackSel.innerHTML = '<option value="">No accounts yet</option>';
+      trackSel.disabled = true;
+    }
+    noAcctBanner?.classList.remove('hidden');
+  } else {
+    if (trackSel) {
+      const prev = trackSel.value;
+      trackSel.disabled = false;
+      trackSel.innerHTML = state.accounts
+        .map(
+          (a) =>
+            `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
+        )
+        .join('');
+      if (state.accounts.some((a) => a.id === prev)) trackSel.value = prev;
+    }
+    noAcctBanner?.classList.add('hidden');
+  }
+
+  const transferOpts = state.accounts
+    .map(
+      (a) =>
+        `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
+    )
+    .join('');
+
+  if (fromSel) fromSel.innerHTML = transferOpts;
+  if (toSel) toSel.innerHTML = transferOpts;
+
+  if (goalAcctSel) {
+    goalAcctSel.innerHTML =
+      '<option value="">External / Cash</option>' +
+      state.accounts
+        .map(
+          (a) =>
+            `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
+        )
+        .join('');
+  }
+}
+
+function handleCreateAccount() {
+  const nameInput = document.getElementById('account-name-input');
+  const typeSelect = document.getElementById('account-type-select');
+  const ownerSelect = document.getElementById('account-owner-select');
+  const balanceInput = document.getElementById('account-balance-input');
+
+  const name = (nameInput?.value || '').trim();
+  const type = typeSelect?.value || 'savings';
+  const owner = ownerSelect?.value || 'joint';
+  const rawBalance = balanceInput?.value === '' ? 0 : parseFloat(balanceInput?.value);
+
+  if (!name) {
+    showFormError('add-account-error', 'Please enter an account name.');
+    return;
+  }
+  if (Number.isNaN(rawBalance) || rawBalance < 0) {
+    showFormError('add-account-error', 'Initial balance must be 0 or greater.');
+    return;
+  }
+
+  const account = {
+    id: generateId('acct'),
+    name,
+    type,
+    owner,
+    balance: rawBalance,
+    initialBalance: rawBalance,
+    createdAt: new Date(),
+  };
+
+  state.accounts.push(account);
+  syncAccountSelects();
+
+  const actor = owner === 'marco' ? 'Marco' : owner === 'chai' ? 'Chai' : 'Both';
+  addActivity({
+    kind: 'account',
+    actor,
+    messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor === 'Both' ? 'Household' : actor)}</span> created account <span class="font-semibold">${escapeHtml(name)}</span> with <span class="font-bold text-[#00895c]">${formatCurrency(rawBalance)}</span>.`,
+    meta: `${ACCOUNT_TYPE_LABELS[type] || type}`,
+    icon: 'landmark',
+    iconBg: '#e0faee',
+    iconColor: '#006e49',
+  });
+
+  // Reset form
+  if (nameInput) nameInput.value = '';
+  if (balanceInput) balanceInput.value = '';
+  if (typeSelect) typeSelect.value = 'savings';
+  if (ownerSelect) ownerSelect.value = 'joint';
+  showFormError('add-account-error', '');
+
+  const reopenTrack = state.returnToTrackAfterAddAccount;
+  state.returnToTrackAfterAddAccount = false;
+  closeSheet('add-account-modal', 'add-account-modal-backdrop');
+
+  renderSavingsDrawer();
+  renderCurrentPage();
+  showToast(`Account "${name}" added`);
+
+  if (reopenTrack) {
+    setTimeout(() => {
+      syncAccountSelects();
+      const trackSel = document.getElementById('track-account-select');
+      if (trackSel) trackSel.value = account.id;
+      openSheet('track-modal', 'track-modal-backdrop');
+    }, 200);
+  }
+}
+
+function selectAccount(accountId) {
+  state.selectedAccountId = accountId;
+  renderSavingsDrawer();
+  renderCurrentPage();
+  closeSheet('savings-drawer', 'savings-drawer-backdrop');
+}
+
+function deleteAccount(accountId, evt) {
+  if (evt) evt.stopPropagation();
+  const acc = getAccountById(accountId);
+  if (!acc) return;
+
+  state.accounts = state.accounts.filter((a) => a.id !== accountId);
+  if (state.selectedAccountId === accountId) {
+    state.selectedAccountId = 'all';
+  }
+  syncAccountSelects();
+
+  addActivity({
+    kind: 'account',
+    actor: 'System',
+    messageHtml: `Removed account <span class="font-semibold">${escapeHtml(acc.name)}</span>.`,
+    meta: 'Account deleted',
+    icon: 'trash-2',
+    iconBg: '#fbe7e6',
+    iconColor: '#c93b32',
+  });
+
+  renderSavingsDrawer();
+  renderCurrentPage();
+  showToast(`Removed "${acc.name}"`);
+}
+
+function renderSavingsDrawer() {
+  const container = document.getElementById('savings-accounts-list');
+  if (!container) return;
+
+  if (state.accounts.length === 0) {
+    container.innerHTML = `
+      <div class="bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-6 text-center">
+        <div class="w-12 h-12 bg-[#e0faee] rounded-2xl flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="wallet" class="w-6 h-6 text-[#006e49]"></i>
+        </div>
+        <p class="text-[14px] font-bold text-slate-700">No accounts yet</p>
+        <p class="text-[12px] text-slate-500 mt-1">Add a bank account, e-wallet, or cash wallet to start tracking balances.</p>
+      </div>
+    `;
+    refreshIcons();
+    return;
+  }
+
+  const totalBal = getTotalBalance();
+  const allActive = state.selectedAccountId === 'all';
+
+  let html = `
+    <div onclick="selectAccount('all')" class="bg-white rounded-2xl p-4 shadow-sm border-2 ${allActive ? 'border-[#006e49] bg-slate-50/70' : 'border-slate-100 hover:border-slate-200'} cursor-pointer transition-colors">
+      <div class="flex justify-between items-center">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-[#1e2e38] rounded-[14px] flex items-center justify-center">
+            <i data-lucide="layers" class="w-5 h-5 text-[#3edfa4]"></i>
+          </div>
+          <div>
+            <h4 class="font-bold text-[14px] text-slate-800">All Accounts</h4>
+            <p class="text-[11px] text-slate-500">${state.accounts.length} account${state.accounts.length === 1 ? '' : 's'} combined</p>
+          </div>
+        </div>
+        <p class="font-bold text-[15px] text-slate-800">${formatCurrency(totalBal)}</p>
+      </div>
+    </div>
+  `;
+
+  html += state.accounts
+    .map((acc) => {
+      const isSelected = state.selectedAccountId === acc.id;
+      let iconHtml = `
+        <div class="w-10 h-10 bg-[#e0faee] rounded-[14px] flex items-center justify-center shrink-0">
+          <i data-lucide="landmark" class="w-5 h-5 text-[#006e49]"></i>
+        </div>
+      `;
+      if (acc.owner === 'marco') {
+        iconHtml = `<img src="${AVATARS.marco}" alt="Marco" class="w-10 h-10 rounded-[14px] object-cover shrink-0" />`;
+      } else if (acc.owner === 'chai') {
+        iconHtml = `<img src="${AVATARS.chai}" alt="Chai" class="w-10 h-10 rounded-[14px] object-cover shrink-0" />`;
+      }
+      const ownerLabel = acc.owner === 'joint' ? 'Joint' : acc.owner === 'marco' ? 'Marco' : 'Chai';
+      return `
+        <div onclick="selectAccount('${escapeHtml(acc.id)}')" class="bg-white rounded-2xl p-4 shadow-sm border-2 ${isSelected ? 'border-[#006e49] bg-slate-50/70' : 'border-slate-100 hover:border-slate-200'} cursor-pointer transition-colors">
+          <div class="flex justify-between items-center gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              ${iconHtml}
+              <div class="min-w-0">
+                <h4 class="font-bold text-[14px] text-slate-800 truncate">${escapeHtml(acc.name)}</h4>
+                <p class="text-[11px] text-slate-500 truncate">${escapeHtml(ACCOUNT_TYPE_LABELS[acc.type] || acc.type)} • ${ownerLabel}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <p class="font-bold text-[15px] ${acc.balance < 0 ? 'text-[#c93b32]' : 'text-slate-800'}">${formatCurrency(acc.balance)}</p>
+              <button type="button" title="Delete account" onclick="deleteAccount('${escapeHtml(acc.id)}', event)" class="w-7 h-7 rounded-full hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center transition-colors">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  container.innerHTML = html;
+  refreshIcons();
+}
+
+// ============================================================================
+// Transactions (Track Expense / Income & Transfers)
+// ============================================================================
+
+function setTrackType(type) {
+  state.trackType = type;
+  const indicator = document.getElementById('type-indicator');
+  const btnExpense = document.getElementById('track-btn-expense');
+  const btnIncome = document.getElementById('track-btn-income');
+  const responsibilityWrapper = document.getElementById('responsibility-wrapper');
+  const categorySelect = document.getElementById('category-select');
+
+  if (type === 'expense') {
+    if (indicator) indicator.style.transform = 'translateX(0)';
+    btnExpense?.classList.replace('text-slate-500', 'text-slate-800');
+    btnIncome?.classList.replace('text-slate-800', 'text-slate-500');
+    responsibilityWrapper?.classList.remove('hidden');
+
+    if (categorySelect) {
+      Array.from(categorySelect.querySelectorAll('optgroup')).forEach((group) => {
+        const isExpense = group.label === 'Expense';
+        group.style.display = isExpense ? '' : 'none';
+        group.disabled = !isExpense;
+      });
+      const firstExpense = categorySelect.querySelector('optgroup[label="Expense"] option');
+      if (firstExpense) firstExpense.selected = true;
+    }
+  } else {
+    if (indicator) indicator.style.transform = 'translateX(100%)';
+    btnIncome?.classList.replace('text-slate-500', 'text-slate-800');
+    btnExpense?.classList.replace('text-slate-800', 'text-slate-500');
+    responsibilityWrapper?.classList.add('hidden');
+
+    if (categorySelect) {
+      Array.from(categorySelect.querySelectorAll('optgroup')).forEach((group) => {
+        const isIncome = group.label === 'Income';
+        group.style.display = isIncome ? '' : 'none';
+        group.disabled = !isIncome;
+      });
+      const firstIncome = categorySelect.querySelector('optgroup[label="Income"] option');
+      if (firstIncome) firstIncome.selected = true;
+    }
+  }
+}
+
+function handleSaveTransaction() {
+  const amountInput = document.getElementById('track-amount-input');
+  const accountSelect = document.getElementById('track-account-select');
+  const memberSelect = document.getElementById('track-member-select');
+  const responsibilitySelect = document.getElementById('track-responsibility-select');
+  const frequencySelect = document.getElementById('track-frequency-select');
+  const categorySelect = document.getElementById('category-select');
+  const noteInput = document.getElementById('track-note-input');
+
+  const amount = parseFloat(amountInput?.value);
+  const accountId = accountSelect?.value || '';
+  const member = memberSelect?.value || 'both';
+  const responsibility = state.trackType === 'expense' ? (responsibilitySelect?.value || 'shared') : 'income';
+  const frequency = frequencySelect?.value || 'oneoff';
+  const category = categorySelect?.value || (state.trackType === 'expense' ? 'food' : 'salary_primary');
+  const note = (noteInput?.value || '').trim();
+
+  if (state.accounts.length === 0 || !accountId) {
+    showFormError('track-error', 'Please add and select an account first.');
+    return;
+  }
+  if (Number.isNaN(amount) || amount <= 0) {
+    showFormError('track-error', 'Please enter a valid amount greater than 0.');
+    return;
+  }
+
+  const account = getAccountById(accountId);
+  if (!account) {
+    showFormError('track-error', 'Selected account not found.');
+    return;
+  }
+
+  const catMeta = CATEGORY_META[category] || {
+    label: category,
+    icon: state.trackType === 'expense' ? 'receipt' : 'arrow-down-left',
+    bg: '#f0f4fb',
+    color: '#294c6f',
+  };
+
+  // Update account balance
+  if (state.trackType === 'income') {
+    account.balance += amount;
+  } else {
+    account.balance -= amount;
+  }
+
+  const tx = {
+    id: generateId('tx'),
+    type: state.trackType,
+    amount,
+    accountId: account.id,
+    accountName: account.name,
+    member,
+    responsibility,
+    frequency,
+    category,
+    categoryLabel: catMeta.label,
+    note,
+    settled: false,
+    date: new Date(),
+  };
+
+  state.transactions.unshift(tx);
+
+  const actor = getMemberLabel(member);
+  const displayTitle = note || catMeta.label;
+  if (tx.type === 'expense') {
+    const scopeWord = responsibility === 'shared' ? 'shared' : 'personal';
+    addActivity({
+      kind: 'expense',
+      txId: tx.id,
+      actor,
+      messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> logged a <span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span> ${scopeWord} expense for <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`,
+      meta: account.name + (frequency !== 'oneoff' ? ` • ${frequency}` : ''),
+      icon: catMeta.icon,
+      iconBg: catMeta.bg,
+      iconColor: catMeta.color,
+    });
+  } else {
+    addActivity({
+      kind: 'income',
+      txId: tx.id,
+      actor,
+      messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> recorded <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> income from <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`,
+      meta: account.name + (frequency !== 'oneoff' ? ` • ${frequency}` : ''),
+      icon: catMeta.icon,
+      iconBg: catMeta.bg,
+      iconColor: catMeta.color,
+    });
+  }
+
+  // Reset form
+  if (amountInput) amountInput.value = '';
+  if (noteInput) noteInput.value = '';
+  showFormError('track-error', '');
+  syncAccountSelects();
+  closeSheet('track-modal', 'track-modal-backdrop');
+  renderCurrentPage();
+  showToast(tx.type === 'income' ? `Income ${formatCurrency(amount)} added` : `Expense ${formatCurrency(amount)} logged`);
+}
+
+function deleteTransaction(txId) {
+  const idx = state.transactions.findIndex((t) => t.id === txId);
+  if (idx === -1) return;
+  const tx = state.transactions[idx];
+
+  // Reverse account balance impact if account still exists
+  const acc = getAccountById(tx.accountId);
+  if (acc) {
+    if (tx.type === 'income') acc.balance -= tx.amount;
+    else if (tx.type === 'expense') acc.balance += tx.amount;
+    else if (tx.type === 'transfer') {
+      acc.balance += tx.amount;
+      const toAcc = getAccountById(tx.toAccountId);
+      if (toAcc) toAcc.balance -= tx.amount;
+    }
+  }
+
+  state.transactions.splice(idx, 1);
+  state.activities = state.activities.filter((a) => a.txId !== txId);
+
+  syncAccountSelects();
+  renderCurrentPage();
+  showToast('Transaction removed');
+}
+
+function handleTransfer() {
+  const fromId = document.getElementById('transfer-from-select')?.value;
+  const toId = document.getElementById('transfer-to-select')?.value;
+  const amountInput = document.getElementById('transfer-amount-input');
+  const noteInput = document.getElementById('transfer-note-input');
+
+  const amount = parseFloat(amountInput?.value);
+  const note = (noteInput?.value || '').trim();
+
+  if (!fromId || !toId) {
+    showFormError('transfer-error', 'Please select both source and destination accounts.');
+    return;
+  }
+  if (fromId === toId) {
+    showFormError('transfer-error', 'Source and destination accounts must be different.');
+    return;
+  }
+  if (Number.isNaN(amount) || amount <= 0) {
+    showFormError('transfer-error', 'Please enter a valid transfer amount.');
+    return;
+  }
+
+  const fromAcc = getAccountById(fromId);
+  const toAcc = getAccountById(toId);
+  if (!fromAcc || !toAcc) return;
+
+  fromAcc.balance -= amount;
+  toAcc.balance += amount;
+
+  const tx = {
+    id: generateId('tx'),
+    type: 'transfer',
+    amount,
+    accountId: fromAcc.id,
+    accountName: fromAcc.name,
+    toAccountId: toAcc.id,
+    toAccountName: toAcc.name,
+    member: 'both',
+    responsibility: 'transfer',
+    category: 'transfer',
+    categoryLabel: 'Transfer',
+    note: note || `${fromAcc.name} → ${toAcc.name}`,
+    date: new Date(),
+  };
+
+  state.transactions.unshift(tx);
+
+  addActivity({
+    kind: 'account',
+    txId: tx.id,
+    actor: 'Both',
+    messageHtml: `Transferred <span class="font-bold text-[#1c3f60]">${formatCurrency(amount)}</span> from <span class="font-semibold">${escapeHtml(fromAcc.name)}</span> to <span class="font-semibold">${escapeHtml(toAcc.name)}</span>.`,
+    meta: note || 'Account Transfer',
+    icon: 'repeat',
+    iconBg: '#d1ddf8',
+    iconColor: '#294c6f',
+  });
+
+  if (amountInput) amountInput.value = '';
+  if (noteInput) noteInput.value = '';
+  showFormError('transfer-error', '');
+  syncAccountSelects();
+  closeSheet('transfer-modal', 'transfer-modal-backdrop');
+  renderCurrentPage();
+  showToast(`Transferred ${formatCurrency(amount)}`);
+}
+
+// ============================================================================
+// Settlement (Who Owes Whom)
+// ============================================================================
+
+function computeSettlement() {
+  // Shared expenses paid by a single member split 50/50:
+  // If Chai pays ₱1000 shared -> Marco owes Chai ₱500 (+500)
+  // If Marco pays ₱1000 shared -> Chai owes Marco ₱500 (-500)
+  const items = state.transactions.filter(
+    (t) => t.type === 'expense' && t.responsibility === 'shared' && !t.settled && (t.member === 'marco' || t.member === 'chai')
+  );
+
+  let marcoOwesChai = 0;
+  for (const tx of items) {
+    const half = tx.amount / 2;
+    if (tx.member === 'chai') marcoOwesChai += half;
+    else if (tx.member === 'marco') marcoOwesChai -= half;
+  }
+
+  return {
+    net: marcoOwesChai, // > 0 => Marco owes Chai; < 0 => Chai owes Marco
+    amount: Math.abs(marcoOwesChai),
+    items,
+    latestNote: items[0] ? items[0].note || items[0].categoryLabel : '',
+  };
+}
+
+function handleSettleUp() {
+  const settlement = computeSettlement();
+  if (settlement.amount < 0.01) {
+    showToast('Already settled up!');
+    return;
+  }
+
+  const payer = settlement.net > 0 ? 'Marco' : 'Chai';
+  const receiver = settlement.net > 0 ? 'Chai' : 'Marco';
+
+  settlement.items.forEach((tx) => {
+    tx.settled = true;
+  });
+
+  addActivity({
+    kind: 'expense',
+    actor: payer,
+    messageHtml: `<span class="font-bold text-slate-800">${payer}</span> settled <span class="font-bold text-[#00895c]">${formatCurrency(settlement.amount)}</span> with <span class="font-bold text-slate-800">${receiver}</span>.`,
+    meta: 'Shared Balance Settled',
+    icon: 'check-circle-2',
+    iconBg: '#e0faee',
+    iconColor: '#006e49',
+  });
+
+  renderCurrentPage();
+  showToast(`Settled ${formatCurrency(settlement.amount)}`);
+}
+
+function renderSettlementModal() {
+  const settlement = computeSettlement();
+  const summaryEl = document.getElementById('settlement-modal-summary');
+  const listEl = document.getElementById('settlement-modal-list');
+  const settleBtn = document.getElementById('settlement-modal-settle-btn');
+
+  if (!summaryEl || !listEl) return;
+
+  if (settlement.amount < 0.01) {
+    summaryEl.innerHTML = `
+      <p class="text-[12px] font-semibold text-slate-500">Current Balance</p>
+      <p class="text-[20px] font-bold text-[#006e49] mt-0.5">All Settled Up</p>
+    `;
+    listEl.innerHTML = `<p class="text-center text-[12px] text-slate-400 py-4">No unsettled shared expenses.</p>`;
+    if (settleBtn) settleBtn.classList.add('hidden');
+    return;
+  }
+
+  const label = settlement.net > 0 ? 'Marco owes Chai' : 'Chai owes Marco';
+  summaryEl.innerHTML = `
+    <p class="text-[12px] font-semibold text-[#345b80]">${label}</p>
+    <p class="text-[24px] font-bold text-[#1c3f60] mt-0.5">${formatCurrency(settlement.amount)}</p>
+    <p class="text-[11px] text-slate-500 mt-1">Based on ${settlement.items.length} unsettled shared expense${settlement.items.length === 1 ? '' : 's'}</p>
+  `;
+
+  listEl.innerHTML = settlement.items
+    .map((tx) => {
+      const payer = getMemberLabel(tx.member);
+      const title = tx.note || tx.categoryLabel;
+      return `
+        <div class="flex items-center justify-between bg-slate-50 rounded-xl p-3 border border-slate-100">
+          <div class="min-w-0 pr-2">
+            <p class="text-[13px] font-bold text-slate-800 truncate">${escapeHtml(title)}</p>
+            <p class="text-[11px] text-slate-500">Paid by ${payer} • Total ${formatCurrency(tx.amount)}</p>
+          </div>
+          <span class="text-[12px] font-bold text-[#1c3f60] shrink-0">50% = ${formatCurrency(tx.amount / 2)}</span>
+        </div>
+      `;
+    })
+    .join('');
+
+  if (settleBtn) settleBtn.classList.remove('hidden');
+}
+
+// ============================================================================
+// Goals Management
+// ============================================================================
+
+function handleCreateGoal() {
+  const nameInput = document.getElementById('goal-name-input');
+  const descInput = document.getElementById('goal-desc-input');
+  const targetInput = document.getElementById('goal-target-input');
+  const paceInput = document.getElementById('goal-pace-input');
+  const prioritySelect = document.getElementById('goal-priority-select');
+  const jointSelect = document.getElementById('goal-joint-select');
+  const iconSelect = document.getElementById('goal-icon-select');
+
+  const name = (nameInput?.value || '').trim();
+  const description = (descInput?.value || '').trim();
+  const targetAmount = parseFloat(targetInput?.value);
+  const monthlyPace = paceInput?.value === '' ? 0 : parseFloat(paceInput?.value);
+  const priority = prioritySelect?.value || 'high';
+  const isJoint = (jointSelect?.value || 'joint') === 'joint';
+  const icon = iconSelect?.value || 'shield';
+
+  if (!name) {
+    showFormError('new-goal-error', 'Please enter a goal name.');
+    return;
+  }
+  if (Number.isNaN(targetAmount) || targetAmount <= 0) {
+    showFormError('new-goal-error', 'Please enter a target amount greater than 0.');
+    return;
+  }
+  if (Number.isNaN(monthlyPace) || monthlyPace < 0) {
+    showFormError('new-goal-error', 'Monthly pace cannot be negative.');
+    return;
+  }
+
+  const goal = {
+    id: generateId('goal'),
+    name,
+    description: description || (isJoint ? 'Shared savings milestone' : 'Personal savings target'),
+    targetAmount,
+    savedAmount: 0,
+    monthlyPace,
+    priority,
+    isJoint,
+    icon,
+    contributions: { marco: 0, chai: 0 },
+    createdAt: new Date(),
+  };
+
+  state.goals.unshift(goal);
+
+  addActivity({
+    kind: 'goal',
+    actor: isJoint ? 'Both' : 'Marco',
+    messageHtml: `Created ${isJoint ? 'joint' : 'personal'} goal <span class="font-bold text-[#1c3f60]">${escapeHtml(name)}</span> with a target of <span class="font-bold text-[#00895c]">${formatCurrency(targetAmount, false)}</span>.`,
+    meta: PRIORITY_LABELS[priority]?.text || priority,
+    icon,
+    iconBg: GOAL_ICON_THEMES[icon]?.bg || '#e0faee',
+    iconColor: GOAL_ICON_THEMES[icon]?.color || '#006e49',
+  });
+
+  // Reset form
+  if (nameInput) nameInput.value = '';
+  if (descInput) descInput.value = '';
+  if (targetInput) targetInput.value = '';
+  if (paceInput) paceInput.value = '';
+  showFormError('new-goal-error', '');
+
+  closeSheet('new-goal-modal', 'new-goal-modal-backdrop');
+  renderCurrentPage();
+  showToast(`Goal "${name}" created`);
+}
+
+function handleGoalDeposit() {
+  const goal = state.goals.find((g) => g.id === state.activeGoalDepositId);
+  if (!goal) return;
+
+  const amountInput = document.getElementById('goal-deposit-amount-input');
+  const accountSelect = document.getElementById('goal-deposit-account-select');
+  const contributorSelect = document.getElementById('goal-deposit-contributor-select');
+
+  const amount = parseFloat(amountInput?.value);
+  const accountId = accountSelect?.value || '';
+  const contributor = contributorSelect?.value || 'split';
+
+  if (Number.isNaN(amount) || amount <= 0) {
+    showFormError('goal-deposit-error', 'Please enter a valid deposit amount.');
+    return;
+  }
+
+  let sourceLabel = 'External Cash';
+  if (accountId) {
+    const acc = getAccountById(accountId);
+    if (acc) {
+      acc.balance -= amount;
+      sourceLabel = acc.name;
+    }
+  }
+
+  goal.savedAmount += amount;
+  state.goalContributionsCount += 1;
+
+  if (contributor === 'marco') {
+    goal.contributions.marco += amount;
+  } else if (contributor === 'chai') {
+    goal.contributions.chai += amount;
+  } else {
+    goal.contributions.marco += amount / 2;
+    goal.contributions.chai += amount / 2;
+  }
+
+  const actor = contributor === 'marco' ? 'Marco' : contributor === 'chai' ? 'Chai' : 'Both';
+  addActivity({
+    kind: 'goal',
+    actor,
+    messageHtml: `<span class="font-bold text-slate-800">${actor === 'Both' ? 'Marco & Chai' : actor}</span> deposited <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> to <span class="font-bold text-[#1c3f60]">${escapeHtml(goal.name)}</span>.`,
+    meta: sourceLabel,
+    icon: goal.icon,
+    iconBg: GOAL_ICON_THEMES[goal.icon]?.bg || '#d1ddf8',
+    iconColor: GOAL_ICON_THEMES[goal.icon]?.color || '#4a5a7b',
+  });
+
+  showFormError('goal-deposit-error', '');
+  syncAccountSelects();
+  closeGoalDepositModal();
+  renderCurrentPage();
+
+  if (goal.savedAmount >= goal.targetAmount) {
+    showToast(`Goal "${goal.name}" reached 100%!`);
+  } else {
+    showToast(`Deposited ${formatCurrency(amount)} to ${goal.name}`);
+  }
+}
+
+function deleteGoal(goalId) {
+  const goal = state.goals.find((g) => g.id === goalId);
+  if (!goal) return;
+  state.goals = state.goals.filter((g) => g.id !== goalId);
+  renderCurrentPage();
+  showToast(`Deleted goal "${goal.name}"`);
+}
+
+function setGoalFilter(filter) {
+  state.goalFilter = filter;
+  renderGoalsPage();
+}
+
+// ============================================================================
+// Activity Trail Helper
+// ============================================================================
+
+function addActivity({ kind, txId = null, actor, messageHtml, meta, icon, iconBg, iconColor }) {
+  state.activities.unshift({
+    id: generateId('act'),
+    kind,
+    txId,
+    actor,
+    messageHtml,
+    meta,
+    icon,
+    iconBg,
+    iconColor,
+    date: new Date(),
+  });
+}
+
+function setActivityFilter(filter) {
+  state.activityFilter = filter;
+  renderActivityPage();
+}
+
+// ============================================================================
+// Analytics Controls
+// ============================================================================
+
+function toggleAnalyticsRange() {
+  state.analyticsRange = state.analyticsRange === 6 ? 3 : 6;
+  renderAnalyticsPage();
+}
+
+function setSpendingScope(scope) {
+  state.spendingScope = scope;
+  renderAnalyticsPage();
+}
+
+// ============================================================================
+// Reset Session Data
+// ============================================================================
+
+function resetSessionData() {
+  const currentPage = state.currentPage;
+  state = createInitialState();
+  state.currentPage = currentPage;
+  setTrackType('expense');
+  syncAccountSelects();
+  renderSavingsDrawer();
+  closeSheet('more-drawer', 'more-drawer-backdrop');
+  renderCurrentPage();
+  showToast('Session data cleared');
+}
+
+// ============================================================================
+// Page Rendering Functions
+// ============================================================================
+
+function renderCurrentPage() {
+  if (state.currentPage === 'dashboard') renderDashboardPage();
+  else if (state.currentPage === 'goals') renderGoalsPage();
+  else if (state.currentPage === 'activity') renderActivityPage();
+  else if (state.currentPage === 'analytics') renderAnalyticsPage();
+}
+
+function renderDashboardPage() {
+  const titleEl = document.getElementById('dashboard-account-title');
+  const balanceEl = document.getElementById('dashboard-account-balance');
+  const badgeEl = document.getElementById('dashboard-account-badge');
+  const deltaEl = document.getElementById('dashboard-monthly-delta');
+  const settlementCard = document.getElementById('dashboard-settlement-card');
+  const recentEl = document.getElementById('dashboard-recent-transactions');
+
+  if (!titleEl || !balanceEl) return;
+
+  const selectedAcc = state.selectedAccountId === 'all' ? null : getAccountById(state.selectedAccountId);
+  const now = new Date();
+
+  const relevantTxs = state.transactions.filter((tx) => {
+    const d = new Date(tx.date);
+    const sameMonth = d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    if (!sameMonth) return false;
+    if (!selectedAcc) return true;
+    return tx.accountId === selectedAcc.id || tx.toAccountId === selectedAcc.id;
+  });
+
+  let monthlyNet = 0;
+  for (const tx of relevantTxs) {
+    if (tx.type === 'income') monthlyNet += tx.amount;
+    else if (tx.type === 'expense') monthlyNet -= tx.amount;
+    else if (tx.type === 'transfer' && selectedAcc) {
+      if (tx.accountId === selectedAcc.id) monthlyNet -= tx.amount;
+      if (tx.toAccountId === selectedAcc.id) monthlyNet += tx.amount;
+    }
+  }
+
+  if (selectedAcc) {
+    titleEl.textContent = selectedAcc.name;
+    balanceEl.textContent = formatCurrency(selectedAcc.balance);
+    if (badgeEl) badgeEl.textContent = ACCOUNT_TYPE_LABELS[selectedAcc.type] || selectedAcc.type;
+  } else {
+    titleEl.textContent = 'Total Balance';
+    balanceEl.textContent = formatCurrency(getTotalBalance());
+    if (badgeEl) {
+      badgeEl.textContent = `${state.accounts.length} account${state.accounts.length === 1 ? '' : 's'}`;
+    }
+  }
+
+  if (deltaEl) {
+    if (monthlyNet > 0) {
+      deltaEl.className = 'text-[#3edfa4] text-[12px] font-bold flex items-center gap-1.5 mt-2';
+      deltaEl.innerHTML = `<i data-lucide="trending-up" class="w-4 h-4"></i> +${formatCurrency(monthlyNet)} this month`;
+    } else if (monthlyNet < 0) {
+      deltaEl.className = 'text-[#ff8a80] text-[12px] font-bold flex items-center gap-1.5 mt-2';
+      deltaEl.innerHTML = `<i data-lucide="trending-down" class="w-4 h-4"></i> ${formatCurrency(monthlyNet)} this month`;
+    } else {
+      deltaEl.className = 'text-slate-400 text-[12px] font-semibold flex items-center gap-1.5 mt-2';
+      deltaEl.innerHTML = `<i data-lucide="minus" class="w-3.5 h-3.5"></i> ₱0.00 this month`;
+    }
+  }
+
+  // Settlement widget
+  if (settlementCard) {
+    const settlement = computeSettlement();
+    if (settlement.amount < 0.01) {
+      settlementCard.innerHTML = `
+        <div class="absolute top-0 right-0 bg-[#a6bff3] text-[#1c3f60] text-[10px] font-bold px-3 py-1 rounded-bl-xl z-10">
+          Running Balance
+        </div>
+        <div class="flex justify-between items-center z-10 relative pt-2">
+          <div class="flex items-center gap-3">
+            <div class="flex -space-x-3">
+              <img src="${AVATARS.marco}" alt="Marco" class="w-10 h-10 rounded-full border-2 border-white shadow-sm relative z-10" />
+              <img src="${AVATARS.chai}" alt="Chai" class="w-10 h-10 rounded-full border-2 border-[#d1ddf8] shadow-sm relative z-0" />
+            </div>
+            <div>
+              <h4 class="font-bold text-[14px] text-[#1c3f60]">All Settled Up</h4>
+              <p class="text-[11px] text-[#345b80] mt-0.5 font-medium">Log a shared expense to track splits</p>
+            </div>
+          </div>
+          <div class="text-right">
+            <p class="font-bold text-[15px] text-[#1c3f60]">₱0.00</p>
+          </div>
+        </div>
+      `;
+    } else {
+      const headline = settlement.net > 0 ? 'Marco owes Chai' : 'Chai owes Marco';
+      const sub = settlement.latestNote ? `Latest: ${settlement.latestNote}` : 'Shared expenses';
+      settlementCard.innerHTML = `
+        <div class="absolute top-0 right-0 bg-[#a6bff3] text-[#1c3f60] text-[10px] font-bold px-3 py-1 rounded-bl-xl z-10">
+          Running Balance
+        </div>
+        <div class="flex justify-between items-center z-10 relative pt-2">
+          <div class="flex items-center gap-3 min-w-0 pr-2">
+            <div class="flex -space-x-3 shrink-0">
+              <img src="${AVATARS.marco}" alt="Marco" class="w-10 h-10 rounded-full border-2 border-white shadow-sm relative z-10" />
+              <img src="${AVATARS.chai}" alt="Chai" class="w-10 h-10 rounded-full border-2 border-[#d1ddf8] shadow-sm relative z-0" />
+            </div>
+            <div class="min-w-0">
+              <h4 class="font-bold text-[14px] text-[#1c3f60]">${headline}</h4>
+              <p class="text-[11px] text-[#345b80] mt-0.5 font-semibold truncate">${escapeHtml(sub)}</p>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <p class="font-bold text-[15px] text-[#1c3f60]">${formatCurrency(settlement.amount)}</p>
+          </div>
+        </div>
+        <div class="mt-4 flex gap-2 relative z-10">
+          <button type="button" onclick="handleSettleUp()" class="flex-1 bg-white hover:bg-slate-50 text-[#294c6f] font-bold text-[12px] py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-colors">
+            <i data-lucide="check-circle-2" class="w-4 h-4"></i> Settle Up
+          </button>
+          <button type="button" onclick="toggleSettlementModal()" class="flex-1 bg-[#1c3f60] hover:bg-[#15314b] text-white font-bold text-[12px] py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-colors">
+            <i data-lucide="history" class="w-4 h-4"></i> Details
+          </button>
+        </div>
+      `;
+    }
+  }
+
+  // Recent Transactions
+  if (recentEl) {
+    const filtered = selectedAcc
+      ? state.transactions.filter((t) => t.accountId === selectedAcc.id || t.toAccountId === selectedAcc.id)
+      : state.transactions;
+
+    if (filtered.length === 0) {
+      recentEl.innerHTML = `
+        <div class="py-6 text-center">
+          <div class="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
+            <i data-lucide="receipt" class="w-6 h-6 text-slate-400"></i>
+          </div>
+          <p class="text-[14px] font-bold text-slate-700">No transactions yet</p>
+          <p class="text-[12px] text-slate-400 mt-1 mb-4">Add an account and track your first income or expense.</p>
+          <div class="flex justify-center gap-2">
+            ${
+              state.accounts.length === 0
+                ? `<button type="button" onclick="toggleAddAccountModal()" class="bg-[#006e49] text-white text-[12px] font-bold px-4 py-2 rounded-xl inline-flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i> Add Account</button>`
+                : `<button type="button" onclick="toggleTrackModal()" class="bg-[#006e49] text-white text-[12px] font-bold px-4 py-2 rounded-xl inline-flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i> Track Transaction</button>`
+            }
+          </div>
+        </div>
+      `;
+    } else {
+      const top5 = filtered.slice(0, 5);
+      recentEl.innerHTML = top5
+        .map((tx, i) => {
+          const meta =
+            tx.type === 'transfer'
+              ? { icon: 'repeat', bg: '#d1ddf8', color: '#294c6f', label: 'Transfer' }
+              : CATEGORY_META[tx.category] || { icon: 'receipt', bg: '#f0f4fb', color: '#294c6f', label: tx.categoryLabel };
+          const title = tx.note || meta.label;
+          const isIncome = tx.type === 'income';
+          const isTransfer = tx.type === 'transfer';
+          const amountClass = isIncome ? 'text-[#00895c]' : isTransfer ? 'text-[#294c6f]' : 'text-slate-800';
+          const sign = isIncome ? '+' : isTransfer ? '' : '-';
+          const divider = i < top5.length - 1 ? '<div class="ml-[56px] h-[1px] w-[calc(100%-56px)] bg-slate-100 my-3"></div>' : '';
+
+          return `
+            <div class="flex justify-between items-center gap-2">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-11 h-11 rounded-[16px] flex items-center justify-center shrink-0" style="background:${meta.bg}">
+                  <i data-lucide="${meta.icon}" class="w-5 h-5" style="color:${meta.color}"></i>
+                </div>
+                <div class="min-w-0">
+                  <h4 class="font-bold text-[14px] text-slate-800 truncate">${escapeHtml(title)}</h4>
+                  <p class="text-slate-500 text-[11px] mt-0.5 truncate">${formatTimestamp(tx.date)} • ${escapeHtml(tx.accountName)}</p>
+                </div>
+              </div>
+              <span class="font-bold text-[14px] ${amountClass} shrink-0">${sign}${formatCurrency(tx.amount)}</span>
+            </div>
+            ${divider}
+          `;
+        })
+        .join('');
+    }
+  }
+
+  refreshIcons();
+}
+
+function renderGoalsPage() {
+  const streakEl = document.getElementById('goals-streak-text');
+  const statusEl = document.getElementById('goals-status-text');
+  const totalSavedEl = document.getElementById('goals-total-saved');
+  const totalTargetEl = document.getElementById('goals-total-target');
+  const ringPath = document.getElementById('goals-ring-path');
+  const ringPct = document.getElementById('goals-ring-pct');
+  const progressBar = document.getElementById('goals-progress-bar');
+  const remainingEl = document.getElementById('goals-remaining');
+  const paceEl = document.getElementById('goals-auto-pace');
+  const listEl = document.getElementById('goals-list');
+  const bannerEl = document.getElementById('goals-milestone-banner');
+
+  if (!listEl) return;
+
+  const totalSaved = state.goals.reduce((s, g) => s + g.savedAmount, 0);
+  const totalTarget = state.goals.reduce((s, g) => s + g.targetAmount, 0);
+  const totalPace = state.goals.reduce((s, g) => s + (g.monthlyPace || 0), 0);
+  const pct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
+  const remaining = Math.max(0, totalTarget - totalSaved);
+
+  if (streakEl) {
+    streakEl.textContent =
+      state.goalContributionsCount > 0
+        ? `${state.goalContributionsCount} deposit${state.goalContributionsCount === 1 ? '' : 's'} logged!`
+        : 'Start saving today';
+  }
+  if (statusEl) {
+    statusEl.textContent = `${state.goals.length} active goal${state.goals.length === 1 ? '' : 's'}`;
+  }
+  if (totalSavedEl) totalSavedEl.textContent = formatCurrency(totalSaved, false);
+  if (totalTargetEl) totalTargetEl.textContent = `/ ${formatCompactCurrency(totalTarget)} goal`;
+  if (ringPath) ringPath.setAttribute('stroke-dasharray', `${pct}, 100`);
+  if (ringPct) ringPct.textContent = `${pct}%`;
+  if (progressBar) progressBar.style.width = `${pct}%`;
+  if (remainingEl) remainingEl.textContent = `${formatCurrency(remaining, false)} remaining`;
+  if (paceEl) paceEl.textContent = `${totalPace > 0 ? '+' : ''}${formatCurrency(totalPace, false)} / month`;
+
+  // Update filter pills
+  document.querySelectorAll('.goal-filter-btn').forEach((btn) => {
+    const f = btn.dataset.filter;
+    if (f === 'all') btn.textContent = `All Goals (${state.goals.length})`;
+    const isActive = f === state.goalFilter;
+    btn.className = isActive
+      ? 'goal-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-2 rounded-full text-[11px] font-bold shadow-sm'
+      : 'goal-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-2 rounded-full text-[11px] font-semibold';
+  });
+
+  const filtered =
+    state.goalFilter === 'all' ? state.goals : state.goals.filter((g) => g.priority === state.goalFilter);
+
+  if (filtered.length === 0) {
+    const isFilteredEmpty = state.goals.length > 0;
+    listEl.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
+        <div class="w-12 h-12 bg-[#e0faee] rounded-2xl flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="target" class="w-6 h-6 text-[#006e49]"></i>
+        </div>
+        <h3 class="font-bold text-[15px] text-slate-800">${isFilteredEmpty ? 'No goals in this category' : 'No savings goals yet'}</h3>
+        <p class="text-[12px] text-slate-500 mt-1 mb-4">${
+          isFilteredEmpty
+            ? 'Try switching filters or create a new goal in this category.'
+            : 'Create a personal or joint goal to start tracking your savings milestones.'
+        }</p>
+        <button type="button" onclick="toggleNewGoalModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+          <i data-lucide="plus" class="w-4 h-4"></i> ${isFilteredEmpty ? 'New Goal' : 'Create First Goal'}
+        </button>
+      </div>
+    `;
+  } else {
+    listEl.innerHTML = filtered
+      .map((g) => {
+        const theme = GOAL_ICON_THEMES[g.icon] || GOAL_ICON_THEMES.shield;
+        const pBadge = PRIORITY_LABELS[g.priority] || PRIORITY_LABELS.high;
+        const gPct = g.targetAmount > 0 ? Math.min(100, Math.round((g.savedAmount / g.targetAmount) * 100)) : 0;
+        const gRem = Math.max(0, g.targetAmount - g.savedAmount);
+        const completed = g.savedAmount >= g.targetAmount;
+
+        if (g.isJoint) {
+          const marcoPct = g.targetAmount > 0 ? Math.min(100, Math.round((g.contributions.marco / g.targetAmount) * 100)) : 0;
+          const chaiPct = g.targetAmount > 0 ? Math.min(100 - marcoPct, Math.round((g.contributions.chai / g.targetAmount) * 100)) : 0;
+          return `
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 relative overflow-hidden">
+              <div class="absolute top-0 right-0 bg-[#d1ddf8] text-[#1c3f60] text-[10px] font-bold px-3 py-1 rounded-bl-xl z-10 flex items-center gap-1">
+                <i data-lucide="users" class="w-3 h-3"></i> Joint Goal
+              </div>
+              <div class="flex justify-between items-start mb-3 mt-2 pr-2">
+                <div class="flex gap-3 min-w-0">
+                  <div class="w-12 h-12 rounded-[18px] flex items-center justify-center shrink-0 mt-0.5" style="background:${theme.bg}">
+                    <i data-lucide="${g.icon}" class="w-6 h-6" style="color:${theme.color}"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <h3 class="font-bold text-[16px] text-slate-800 truncate">${escapeHtml(g.name)}</h3>
+                    <p class="text-slate-500 text-[12px] leading-snug mt-0.5">${escapeHtml(g.description)}</p>
+                  </div>
+                </div>
+                <button type="button" title="Delete goal" onclick="deleteGoal('${escapeHtml(g.id)}')" class="mt-4 w-7 h-7 rounded-full hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center shrink-0 transition-colors">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+
+              <div class="flex items-baseline gap-1.5 mb-2">
+                <span class="text-[15px] font-bold text-slate-800">${formatCurrency(g.savedAmount, false)}</span>
+                <span class="text-slate-400 text-[13px]">/ ${formatCurrency(g.targetAmount, false)}</span>
+                <span class="ml-auto font-bold text-[11px]" style="color:${completed ? '#00895c' : '#4a5a7b'}">${completed ? 'Completed!' : gPct + '%'}</span>
+              </div>
+
+              <div class="w-full bg-[#eaf1fb] rounded-full h-3 mb-2 flex overflow-hidden shadow-inner">
+                <div class="bg-[#4a5a7b] h-full transition-all duration-300" style="width: ${marcoPct}%"></div>
+                <div class="bg-[#7c8eb5] h-full border-l border-white/30 transition-all duration-300" style="width: ${chaiPct}%"></div>
+              </div>
+
+              <div class="flex justify-between items-center mb-4 px-1">
+                <div class="flex items-center gap-1.5">
+                  <div class="w-2.5 h-2.5 rounded-full bg-[#4a5a7b]"></div>
+                  <span class="text-[11px] font-semibold text-slate-500">Marco (${formatCurrency(g.contributions.marco, false)})</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <div class="w-2.5 h-2.5 rounded-full bg-[#7c8eb5]"></div>
+                  <span class="text-[11px] font-semibold text-slate-500">Chai (${formatCurrency(g.contributions.chai, false)})</span>
+                </div>
+              </div>
+
+              <div class="flex justify-between items-center pt-2 border-t border-slate-100">
+                <div class="flex -space-x-2">
+                  <img src="${AVATARS.marco}" alt="Marco" class="w-7 h-7 rounded-full border-2 border-white" />
+                  <img src="${AVATARS.chai}" alt="Chai" class="w-7 h-7 rounded-full border-2 border-white" />
+                </div>
+                <button type="button" onclick="openGoalDepositModal('${escapeHtml(g.id)}')" class="bg-[#f0f4fb] hover:bg-[#dfe8f7] text-[#4a5a7b] font-bold text-[12px] px-3.5 py-1.5 rounded-lg flex items-center gap-1 shadow-sm transition-colors">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Split Deposit
+                </button>
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+            <div class="flex justify-between items-start gap-2 mb-3">
+              <div class="flex gap-3 min-w-0">
+                <div class="w-12 h-12 rounded-[18px] flex items-center justify-center shrink-0 mt-0.5" style="background:${theme.bg}">
+                  <i data-lucide="${g.icon}" class="w-6 h-6" style="color:${theme.color}"></i>
+                </div>
+                <div class="min-w-0">
+                  <h3 class="font-bold text-[16px] text-slate-800 truncate">${escapeHtml(g.name)}</h3>
+                  <p class="text-slate-500 text-[12px] leading-snug mt-0.5">${escapeHtml(g.description)}</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="text-[10px] font-bold px-2.5 py-1 rounded-full" style="background:${completed ? '#b7efd7' : pBadge.bg}; color:${completed ? '#00472f' : pBadge.color}">
+                  ${completed ? 'Completed' : pBadge.text}
+                </span>
+                <button type="button" title="Delete goal" onclick="deleteGoal('${escapeHtml(g.id)}')" class="w-7 h-7 rounded-full hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center transition-colors">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex items-baseline gap-1.5 mb-2 mt-2">
+              <span class="text-[15px] font-bold text-slate-800">${formatCurrency(g.savedAmount, false)}</span>
+              <span class="text-slate-400 text-[13px]">/ ${formatCurrency(g.targetAmount, false)}</span>
+              <span class="ml-auto font-bold text-[11px]" style="color:${theme.bar}">${gPct}%</span>
+            </div>
+            <div class="w-full bg-[#f0f2f5] rounded-full h-2 mb-4">
+              <div class="h-2 rounded-full transition-all duration-300" style="width: ${gPct}%; background:${theme.bar}"></div>
+            </div>
+
+            <div class="flex justify-between items-center gap-2">
+              <div class="bg-[#eef3fb] text-[#4a5a7b] text-[11px] font-bold px-3 py-1.5 rounded-[10px] flex items-center gap-1.5 truncate">
+                <i data-lucide="${g.monthlyPace > 0 ? 'refresh-cw' : 'flag'}" class="w-3.5 h-3.5 shrink-0"></i>
+                <span class="truncate">${g.monthlyPace > 0 ? `Pace: +${formatCurrency(g.monthlyPace, false)}/mo` : completed ? 'Target reached!' : `${formatCurrency(gRem, false)} left`}</span>
+              </div>
+              <button type="button" onclick="openGoalDepositModal('${escapeHtml(g.id)}')" class="text-[#006e49] hover:text-[#005a3b] font-bold text-[13px] flex items-center shrink-0">
+                Deposit <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // Milestone banner for closest incomplete goal
+  if (bannerEl) {
+    const incomplete = state.goals
+      .filter((g) => g.savedAmount < g.targetAmount)
+      .sort((a, b) => a.targetAmount - a.savedAmount - (b.targetAmount - b.savedAmount));
+    if (incomplete.length > 0) {
+      const next = incomplete[0];
+      const rem = next.targetAmount - next.savedAmount;
+      bannerEl.classList.remove('hidden');
+      bannerEl.innerHTML = `
+        <div class="w-11 h-11 bg-[#b7efd7] rounded-full flex items-center justify-center shrink-0">
+          <i data-lucide="award" class="w-5 h-5 text-[#006e49]"></i>
+        </div>
+        <div class="min-w-0">
+          <h4 class="font-bold text-slate-800 text-[13px] truncate">${formatCurrency(rem, false)} away from ${escapeHtml(next.name)}</h4>
+          <p class="text-slate-500 text-[12px] mt-0.5 truncate">${Math.round((next.savedAmount / next.targetAmount) * 100)}% funded — tap Deposit to boost it.</p>
+        </div>
+      `;
+    } else {
+      bannerEl.classList.add('hidden');
+    }
+  }
+
+  refreshIcons();
+}
+
+function renderActivityPage() {
+  const monthLabel = document.getElementById('activity-month-label');
+  const timelineEl = document.getElementById('activity-timeline');
+  if (!timelineEl) return;
+
+  if (monthLabel) monthLabel.textContent = getCurrentMonthYearLabel();
+
+  document.querySelectorAll('.activity-filter-btn').forEach((btn) => {
+    const isActive = btn.dataset.filter === state.activityFilter;
+    btn.className = isActive
+      ? 'activity-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm'
+      : 'activity-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold';
+  });
+
+  const filtered =
+    state.activityFilter === 'all'
+      ? state.activities
+      : state.activities.filter((a) => a.kind === state.activityFilter);
+
+  if (filtered.length === 0) {
+    timelineEl.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
+        <div class="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="history" class="w-6 h-6 text-slate-400"></i>
+        </div>
+        <h3 class="font-bold text-[15px] text-slate-800">${state.activities.length > 0 ? 'No matching activity' : 'No activity yet'}</h3>
+        <p class="text-[12px] text-slate-500 mt-1 mb-4">Your transactions, transfers, account updates, and goal deposits will show up here.</p>
+        <button type="button" onclick="toggleTrackModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+          <i data-lucide="plus" class="w-4 h-4"></i> Track Transaction
+        </button>
+      </div>
+    `;
+    refreshIcons();
+    return;
+  }
+
+  timelineEl.innerHTML = `
+    <div class="relative space-y-4">
+      ${filtered
+        .map((item, idx) => {
+          const line =
+            idx < filtered.length - 1
+              ? '<div class="absolute left-6 top-12 bottom-[-16px] w-0.5 bg-slate-200 z-0"></div>'
+              : '';
+
+          let avatarHtml = `
+            <div class="w-9 h-9 bg-[#eaf1fb] rounded-full flex items-center justify-center shadow-sm">
+              <i data-lucide="users" class="w-4 h-4 text-[#1c3f60]"></i>
+            </div>
+          `;
+          if (item.actor === 'Marco') {
+            avatarHtml = `<img src="${AVATARS.marco}" alt="Marco" class="w-9 h-9 rounded-full object-cover shadow-sm" />`;
+          } else if (item.actor === 'Chai') {
+            avatarHtml = `<img src="${AVATARS.chai}" alt="Chai" class="w-9 h-9 rounded-full object-cover shadow-sm" />`;
+          } else if (item.actor === 'System') {
+            avatarHtml = `
+              <div class="w-9 h-9 bg-slate-100 rounded-full flex items-center justify-center shadow-sm">
+                <i data-lucide="refresh-cw" class="w-4 h-4 text-slate-600"></i>
+              </div>
+            `;
+          }
+
+          const deleteBtn = item.txId
+            ? `<button type="button" title="Undo transaction" onclick="deleteTransaction('${escapeHtml(item.txId)}')" class="mt-2 text-[10px] font-bold text-slate-400 hover:text-[#c93b32] inline-flex items-center gap-1 transition-colors"><i data-lucide="trash-2" class="w-3 h-3"></i> Remove</button>`
+            : '';
+
+          return `
+            <div class="relative flex items-start gap-3">
+              ${line}
+              <div class="relative z-10 w-12 h-12 shrink-0 bg-white border-4 border-[#fafafc] rounded-full flex items-center justify-center">
+                ${avatarHtml}
+              </div>
+              <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-100 flex-1 relative z-10 min-w-0">
+                <div class="flex justify-between items-start gap-3">
+                  <div class="min-w-0">
+                    <p class="text-[13px] text-slate-700 leading-snug">${item.messageHtml}</p>
+                    <p class="text-[10px] text-slate-500 mt-1.5 font-semibold uppercase tracking-wider">${formatTimestamp(item.date)} • ${escapeHtml(item.meta)}</p>
+                    ${deleteBtn}
+                  </div>
+                  <div class="p-2 rounded-xl shrink-0" style="background:${item.iconBg || '#f0f4fb'}">
+                    <i data-lucide="${item.icon || 'receipt'}" class="w-4 h-4" style="color:${item.iconColor || '#294c6f'}"></i>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+
+  refreshIcons();
+}
+
+function renderAnalyticsPage() {
+  const burnEl = document.getElementById('analytics-burn-rate');
+  const burnBadge = document.getElementById('analytics-burn-badge');
+  const inflowEl = document.getElementById('analytics-total-inflow');
+  const rangeSubtitle = document.getElementById('analytics-range-subtitle');
+  const rangeLabel = document.getElementById('analytics-range-label');
+  const barsContainer = document.getElementById('analytics-bars-container');
+  const barsEmptyNote = document.getElementById('analytics-bars-empty-note');
+  const donutRing = document.getElementById('analytics-donut-ring');
+  const donutTotal = document.getElementById('analytics-donut-total');
+  const spendingList = document.getElementById('analytics-spending-list');
+  const incomeList = document.getElementById('analytics-income-list');
+  const incomeMonth = document.getElementById('analytics-income-month');
+  const tabAll = document.getElementById('spending-tab-all');
+  const tabShared = document.getElementById('spending-tab-shared');
+
+  if (!burnEl || !barsContainer) return;
+
+  const now = new Date();
+  if (incomeMonth) incomeMonth.textContent = getCurrentMonthYearLabel();
+
+  const expenses = state.transactions.filter((t) => t.type === 'expense');
+  const incomes = state.transactions.filter((t) => t.type === 'income');
+
+  const monthlyBurn = expenses
+    .filter((t) => {
+      const d = new Date(t.date);
+      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    })
+    .reduce((s, t) => s + t.amount, 0);
+
+  const totalInflow = incomes.reduce((s, t) => s + t.amount, 0);
+
+  burnEl.textContent = formatCurrency(monthlyBurn);
+  inflowEl.textContent = formatCurrency(totalInflow);
+
+  if (burnBadge) {
+    if (monthlyBurn > 0 && totalInflow > 0) {
+      const ratio = Math.round((monthlyBurn / totalInflow) * 100);
+      burnBadge.textContent = `${ratio}% of inflow`;
+      burnBadge.classList.remove('hidden');
+    } else {
+      burnBadge.classList.add('hidden');
+    }
+  }
+
+  // Savings Growth Bar Chart (last N months)
+  const nMonths = state.analyticsRange;
+  if (rangeSubtitle) rangeSubtitle.textContent = `Last ${nMonths} Months`;
+  if (rangeLabel) rangeLabel.textContent = `${nMonths} Months`;
+
+  const buckets = [];
+  for (let i = nMonths - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    buckets.push({
+      year: d.getFullYear(),
+      month: d.getMonth(),
+      label: d.toLocaleDateString('en-US', { month: 'short' }),
+      net: 0,
+      isCurrent: i === 0,
+    });
+  }
+
+  for (const tx of state.transactions) {
+    if (tx.type !== 'income' && tx.type !== 'expense') continue;
+    const d = new Date(tx.date);
+    const bucket = buckets.find((b) => b.year === d.getFullYear() && b.month === d.getMonth());
+    if (bucket) {
+      bucket.net += tx.type === 'income' ? tx.amount : -tx.amount;
+    }
+  }
+
+  const maxAbs = Math.max(...buckets.map((b) => Math.abs(b.net)), 0);
+  const hasAnyBarData = maxAbs > 0;
+
+  if (barsEmptyNote) {
+    barsEmptyNote.classList.toggle('hidden', hasAnyBarData);
+  }
+
+  barsContainer.innerHTML = `
+    <div class="absolute inset-0 flex flex-col justify-between pointer-events-none pb-6">
+      <div class="w-full h-[1px] bg-slate-700/30"></div>
+      <div class="w-full h-[1px] bg-slate-700/30"></div>
+      <div class="w-full h-[1px] bg-slate-700/30"></div>
+      <div class="w-full h-[1px] bg-slate-700/30"></div>
+    </div>
+    ${buckets
+      .map((b) => {
+        const pctHeight = hasAnyBarData && b.net !== 0 ? Math.max(12, Math.round((Math.abs(b.net) / maxAbs) * 92)) : 4;
+        const isNeg = b.net < 0;
+        const barColor =
+          b.net === 0
+            ? 'bg-slate-700/40'
+            : isNeg
+            ? 'bg-[#ff8a80]'
+            : b.isCurrent
+            ? 'bg-[#3edfa4]'
+            : 'bg-[#3edfa4]/50 hover:bg-[#3edfa4]';
+
+        return `
+          <div class="w-full h-full flex flex-col items-center justify-end gap-2 relative z-10">
+            <div class="w-full flex-1 flex items-end">
+              <div class="w-full ${barColor} rounded-t-[6px] transition-all duration-300 cursor-pointer group relative" style="height: ${pctHeight}%">
+                <div class="absolute -top-7 left-1/2 -translate-x-1/2 bg-white text-slate-800 text-[10px] font-bold px-2 py-0.5 rounded-[6px] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap shadow">
+                  ${formatCompactCurrency(b.net)}
+                </div>
+              </div>
+            </div>
+            <span class="text-[10px] ${b.isCurrent ? 'font-bold text-white' : 'font-semibold text-slate-400'}">${b.label}</span>
+          </div>
+        `;
+      })
+      .join('')}
+  `;
+
+  // Spending Breakdown (All vs Shared toggle)
+  if (tabAll && tabShared) {
+    if (state.spendingScope === 'all') {
+      tabAll.className = 'px-2.5 py-1 rounded-full bg-white text-slate-800 shadow-sm';
+      tabShared.className = 'px-2.5 py-1 rounded-full text-slate-500';
+    } else {
+      tabShared.className = 'px-2.5 py-1 rounded-full bg-white text-slate-800 shadow-sm';
+      tabAll.className = 'px-2.5 py-1 rounded-full text-slate-500';
+    }
+  }
+
+  const scopedExpenses =
+    state.spendingScope === 'shared'
+      ? expenses.filter((t) => t.responsibility === 'shared')
+      : expenses;
+
+  const totalSpent = scopedExpenses.reduce((s, t) => s + t.amount, 0);
+  if (donutTotal) donutTotal.textContent = formatCompactCurrency(totalSpent);
+
+  if (totalSpent <= 0) {
+    if (donutRing) donutRing.style.background = 'conic-gradient(#e2e8f0 0% 100%)';
+    if (spendingList) {
+      spendingList.innerHTML = `<p class="text-center text-[12px] text-slate-400 py-2">No ${state.spendingScope === 'shared' ? 'shared ' : ''}expenses logged yet.</p>`;
+    }
+  } else {
+    const byCat = {};
+    for (const tx of scopedExpenses) {
+      byCat[tx.category] = (byCat[tx.category] || 0) + tx.amount;
+    }
+    const entries = Object.entries(byCat)
+      .map(([cat, amount]) => {
+        const meta = CATEGORY_META[cat] || { label: cat, chartColor: '#4a5a7b' };
+        return {
+          cat,
+          label: meta.label,
+          color: meta.chartColor || meta.color || '#4a5a7b',
+          amount,
+          pct: (amount / totalSpent) * 100,
+        };
+      })
+      .sort((a, b) => b.amount - a.amount);
+
+    // Build real conic-gradient
+    let cursor = 0;
+    const stops = entries.map((e) => {
+      const start = cursor;
+      cursor += e.pct;
+      return `${e.color} ${start.toFixed(1)}% ${cursor.toFixed(1)}%`;
+    });
+    if (donutRing) donutRing.style.background = `conic-gradient(${stops.join(', ')})`;
+
+    if (spendingList) {
+      spendingList.innerHTML = entries
+        .map((e) => {
+          const roundedPct = Math.round(e.pct);
+          return `
+            <div class="flex items-center gap-3">
+              <div class="w-3 h-3 rounded-full shrink-0" style="background:${e.color}"></div>
+              <div class="flex-1 min-w-0">
+                <div class="flex justify-between items-center mb-1.5 gap-2">
+                  <span class="text-[13px] font-bold text-slate-800 truncate">${escapeHtml(e.label)}</span>
+                  <span class="text-[12px] font-bold shrink-0" style="color:${e.color}">${formatCurrency(e.amount, false)} (${roundedPct}%)</span>
+                </div>
+                <div class="w-full bg-[#f0f2f5] rounded-full h-1.5">
+                  <div class="h-1.5 rounded-full transition-all duration-300" style="width: ${Math.max(2, roundedPct)}%; background:${e.color}"></div>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  // Household Income Breakdown
+  if (incomeList) {
+    const members = {
+      marco: { name: 'Marco', avatar: AVATARS.marco, salary_primary: 0, salary_side: 0, other_income: 0, primaryColor: '#4a5a7b', sideColor: '#7c8eb5', otherColor: '#a6bff3' },
+      chai: { name: 'Chai', avatar: AVATARS.chai, salary_primary: 0, salary_side: 0, other_income: 0, primaryColor: '#00895c', sideColor: '#3edfa4', otherColor: '#9beed0' },
+    };
+
+    for (const tx of incomes) {
+      const key = ['salary_primary', 'salary_side', 'other_income'].includes(tx.category)
+        ? tx.category
+        : 'other_income';
+      if (tx.member === 'marco') {
+        members.marco[key] += tx.amount;
+      } else if (tx.member === 'chai') {
+        members.chai[key] += tx.amount;
+      } else {
+        members.marco[key] += tx.amount / 2;
+        members.chai[key] += tx.amount / 2;
+      }
+    }
+
+    incomeList.innerHTML = Object.values(members)
+      .map((m) => {
+        const total = m.salary_primary + m.salary_side + m.other_income;
+        const p1 = total > 0 ? (m.salary_primary / total) * 100 : 0;
+        const p2 = total > 0 ? (m.salary_side / total) * 100 : 0;
+        const p3 = total > 0 ? (m.other_income / total) * 100 : 0;
+
+        return `
+          <div class="flex items-center gap-3">
+            <img src="${m.avatar}" alt="${m.name}" class="w-8 h-8 rounded-full border-2 border-slate-100 shrink-0" />
+            <div class="flex-1 min-w-0">
+              <div class="flex justify-between items-center mb-1.5">
+                <span class="text-[13px] font-bold text-slate-800">${m.name}</span>
+                <span class="text-[13px] font-bold ${total > 0 ? 'text-slate-800' : 'text-slate-400'}">${formatCurrency(total, false)}</span>
+              </div>
+              <div class="w-full bg-[#f0f2f5] rounded-full h-2 flex overflow-hidden">
+                ${
+                  total > 0
+                    ? `
+                      <div class="h-full" style="width:${p1}%; background:${m.primaryColor}" title="Primary Salary"></div>
+                      <div class="h-full" style="width:${p2}%; background:${m.sideColor}" title="Side Project"></div>
+                      <div class="h-full" style="width:${p3}%; background:${m.otherColor}" title="Other Income"></div>
+                    `
+                    : ''
+                }
+              </div>
+              <div class="flex flex-wrap gap-3 mt-1">
+                ${
+                  total === 0
+                    ? '<span class="text-[10px] text-slate-400 font-medium">No income logged yet</span>'
+                    : `
+                      ${m.salary_primary > 0 ? `<span class="text-[10px] text-slate-500 font-semibold"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1" style="background:${m.primaryColor}"></span>Salary</span>` : ''}
+                      ${m.salary_side > 0 ? `<span class="text-[10px] text-slate-500 font-semibold"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1" style="background:${m.sideColor}"></span>Side Project</span>` : ''}
+                      ${m.other_income > 0 ? `<span class="text-[10px] text-slate-500 font-semibold"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1" style="background:${m.otherColor}"></span>Other</span>` : ''}
+                    `
+                }
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  refreshIcons();
+}
+
+// ============================================================================
+// Page Navigation & Loading
+// ============================================================================
+
+const PAGE_TITLES = {
+  dashboard: 'Dashboard',
+  goals: 'Goals',
+  activity: 'Activity',
+  analytics: 'Analytics',
+};
+
+function navigateTo(pageName) {
+  const navEl = document.querySelector(`.nav-item[data-page="${pageName}"]`);
+  loadPage(pageName, PAGE_TITLES[pageName] || 'Dashboard', navEl);
+}
+
+async function loadPage(pageName, title, element) {
+  state.currentPage = pageName;
+  try {
+    const response = await fetch(`./${pageName}.html`);
+    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+    const html = await response.text();
+
+    document.getElementById('app-content').innerHTML = html;
+    document.getElementById('header-title').textContent = title;
+
+    // Update nav styles
+    document.querySelectorAll('.nav-item').forEach((item) => {
+      item.classList.remove('text-[#006e49]', 'active-nav');
+      item.classList.add('text-slate-500');
+
+      const icon = item.querySelector('.nav-icon');
+      if (icon) icon.classList.remove('fill-[#006e49]', 'text-white', 'stroke-[1.5]');
+
+      const text = item.querySelector('span');
+      if (text) {
+        text.classList.remove('font-bold');
+        text.classList.add('font-semibold');
+      }
+    });
+
+    if (element) {
+      element.classList.remove('text-slate-500');
+      element.classList.add('text-[#006e49]', 'active-nav');
+
+      const icon = element.querySelector('.nav-icon');
+      if (icon) icon.classList.add('fill-[#006e49]', 'text-white', 'stroke-[1.5]');
+
+      const text = element.querySelector('span');
+      if (text) {
+        text.classList.remove('font-semibold');
+        text.classList.add('font-bold');
+      }
+    }
+
+    renderCurrentPage();
+  } catch (error) {
+    console.error('Error loading page:', error);
+    document.getElementById('app-content').innerHTML = `
+      <div class="flex flex-col items-center justify-center h-full p-6 text-center text-slate-500">
+        <p class="font-bold text-slate-700 mb-1">Could not load ${escapeHtml(title)}</p>
+        <p class="text-[12px]">Serve this folder over a local HTTP server (e.g. Live Server or <code>python3 -m http.server</code>).</p>
+      </div>
+    `;
+  }
+}
+
+// ============================================================================
+// Boot
+// ============================================================================
+
+window.addEventListener('DOMContentLoaded', () => {
+  refreshIcons();
+  setTrackType('expense');
+  syncAccountSelects();
+  renderSavingsDrawer();
+  const defaultNav = document.querySelector('.active-nav');
+  loadPage('dashboard', 'Dashboard', defaultNav);
+});
