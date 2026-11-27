@@ -47,6 +47,8 @@ const PRIORITY_LABELS = {
   short: { text: 'Short Term', bg: '#b7efd7', color: '#00472f' },
 };
 
+const ACTIVITY_PAGE_SIZE = 10;
+
 // Pure in-memory state factory (blank on load / refresh)
 function createInitialState() {
   return {
@@ -59,6 +61,8 @@ function createInitialState() {
     goalFilter: 'all',
     activities: [],
     activityFilter: 'all',
+    activityMonth: 'all', // 'all' or 'YYYY-MM'
+    activityVisibleCount: ACTIVITY_PAGE_SIZE,
     analyticsRange: 6,
     spendingScope: 'all', // 'all' | 'shared'
     currentPage: 'dashboard',
@@ -1146,6 +1150,18 @@ function addActivity({ kind, txId = null, actor, messageHtml, meta, icon, iconBg
 
 function setActivityFilter(filter) {
   state.activityFilter = filter;
+  state.activityVisibleCount = ACTIVITY_PAGE_SIZE;
+  renderActivityPage();
+}
+
+function setActivityMonth(monthKey) {
+  state.activityMonth = monthKey || 'all';
+  state.activityVisibleCount = ACTIVITY_PAGE_SIZE;
+  renderActivityPage();
+}
+
+function loadMoreActivity() {
+  state.activityVisibleCount += ACTIVITY_PAGE_SIZE;
   renderActivityPage();
 }
 
@@ -1555,12 +1571,38 @@ function renderGoalsPage() {
   refreshIcons();
 }
 
+function getMonthKey(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatMonthKeyLabel(key) {
+  const [yearStr, monthStr] = key.split('-');
+  const d = new Date(Number(yearStr), Number(monthStr) - 1, 1);
+  return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
 function renderActivityPage() {
-  const monthLabel = document.getElementById('activity-month-label');
+  const monthSelect = document.getElementById('activity-month-select');
   const timelineEl = document.getElementById('activity-timeline');
   if (!timelineEl) return;
 
-  if (monthLabel) monthLabel.textContent = getCurrentMonthYearLabel();
+  if (monthSelect) {
+    const nowYear = new Date().getFullYear();
+    const monthKeys = new Set();
+    for (let m = 1; m <= 12; m++) {
+      monthKeys.add(`${nowYear}-${String(m).padStart(2, '0')}`);
+    }
+    state.activities.forEach((a) => monthKeys.add(getMonthKey(a.date)));
+
+    const sortedKeys = Array.from(monthKeys).sort();
+    monthSelect.innerHTML =
+      '<option value="all">All Months</option>' +
+      sortedKeys
+        .map((key) => `<option value="${key}">${escapeHtml(formatMonthKeyLabel(key))}</option>`)
+        .join('');
+    monthSelect.value = state.activityMonth;
+  }
 
   document.querySelectorAll('.activity-filter-btn').forEach((btn) => {
     const isActive = btn.dataset.filter === state.activityFilter;
@@ -1569,19 +1611,25 @@ function renderActivityPage() {
       : 'activity-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold';
   });
 
-  const filtered =
-    state.activityFilter === 'all'
-      ? state.activities
-      : state.activities.filter((a) => a.kind === state.activityFilter);
+  const filtered = state.activities.filter((a) => {
+    const matchesKind = state.activityFilter === 'all' || a.kind === state.activityFilter;
+    const matchesMonth = state.activityMonth === 'all' || getMonthKey(a.date) === state.activityMonth;
+    return matchesKind && matchesMonth;
+  });
 
   if (filtered.length === 0) {
+    const hasFilter = state.activityFilter !== 'all' || state.activityMonth !== 'all';
     timelineEl.innerHTML = `
       <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
         <div class="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
           <i data-lucide="history" class="w-6 h-6 text-slate-400"></i>
         </div>
-        <h3 class="font-bold text-[15px] text-slate-800">${state.activities.length > 0 ? 'No matching activity' : 'No activity yet'}</h3>
-        <p class="text-[12px] text-slate-500 mt-1 mb-4">Your transactions, transfers, account updates, and goal deposits will show up here.</p>
+        <h3 class="font-bold text-[15px] text-slate-800">${state.activities.length > 0 || hasFilter ? 'No matching activity' : 'No activity yet'}</h3>
+        <p class="text-[12px] text-slate-500 mt-1 mb-4">${
+          hasFilter && state.activities.length > 0
+            ? 'Try selecting All Months or switching the activity filter.'
+            : 'Your transactions, transfers, account updates, and goal deposits will show up here.'
+        }</p>
         <button type="button" onclick="toggleTrackModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
           <i data-lucide="plus" class="w-4 h-4"></i> Track Transaction
         </button>
@@ -1591,12 +1639,29 @@ function renderActivityPage() {
     return;
   }
 
+  const visibleItems = filtered.slice(0, state.activityVisibleCount);
+  const remainingCount = filtered.length - visibleItems.length;
+
+  const viewMoreHtml =
+    remainingCount > 0
+      ? `
+        <div class="pt-4 text-center space-y-2">
+          <p class="text-[11px] font-semibold text-slate-400">Showing ${visibleItems.length} of ${filtered.length}</p>
+          <button type="button" id="activity-view-more-btn" onclick="loadMoreActivity()" class="w-full bg-white hover:bg-slate-50 text-[#006e49] border border-slate-200 font-bold text-[12px] py-2.5 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-colors">
+            <i data-lucide="chevron-down" class="w-4 h-4"></i> View More (${remainingCount} more)
+          </button>
+        </div>
+      `
+      : filtered.length > ACTIVITY_PAGE_SIZE
+      ? `<p class="text-center text-[11px] font-semibold text-slate-400 pt-4">Showing all ${filtered.length} activities</p>`
+      : '';
+
   timelineEl.innerHTML = `
     <div class="relative space-y-4">
-      ${filtered
+      ${visibleItems
         .map((item, idx) => {
           const line =
-            idx < filtered.length - 1
+            idx < visibleItems.length - 1
               ? '<div class="absolute left-6 top-12 bottom-[-16px] w-0.5 bg-slate-200 z-0"></div>'
               : '';
 
@@ -1622,7 +1687,7 @@ function renderActivityPage() {
             : '';
 
           return `
-            <div class="relative flex items-start gap-3">
+            <div class="activity-timeline-item relative flex items-start gap-3">
               ${line}
               <div class="relative z-10 w-12 h-12 shrink-0 bg-white border-4 border-[#fafafc] rounded-full flex items-center justify-center">
                 ${avatarHtml}
@@ -1644,6 +1709,7 @@ function renderActivityPage() {
         })
         .join('')}
     </div>
+    ${viewMoreHtml}
   `;
 
   refreshIcons();
