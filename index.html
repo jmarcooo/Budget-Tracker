@@ -79,7 +79,7 @@
           <span class="nav-label text-[10px] leading-none font-semibold tracking-tight">Activity</span>
         </button>
 
-        <button type="button" data-page="bills" class="nav-item group relative flex flex-col items-center justify-end gap-1 py-1 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors" onclick="loadPage('bills', 'Bills & Expenses', this)">
+        <button type="button" data-page="bills" class="nav-item group relative flex flex-col items-center justify-end gap-1 py-1 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors" onclick="loadPage('bills', 'Bills', this)">
           <span class="nav-indicator absolute -top-1.5 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-0 scale-x-0"></span>
           <span class="nav-pill w-11 h-7 rounded-full bg-transparent flex items-center justify-center transition-all duration-200 group-hover:bg-slate-100">
             <i data-lucide="receipt" class="w-[19px] h-[19px] stroke-[1.85] nav-icon"></i>
@@ -589,7 +589,7 @@
               <i data-lucide="receipt" class="w-5 h-5 text-[#c93b32]"></i>
             </div>
             <div>
-              <p class="text-[13px] font-bold text-slate-800">Add Bill / Scheduled Expense</p>
+              <p class="text-[13px] font-bold text-slate-800">Add Bill</p>
               <p class="text-[11px] text-slate-500">Track upcoming due dates and mark payments</p>
             </div>
           </button>
@@ -610,7 +610,7 @@
         <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
 
         <div class="flex justify-between items-center px-6 py-2 shrink-0">
-          <h2 class="text-[15px] font-bold text-slate-800">Add Bill / Expense</h2>
+          <h2 class="text-[15px] font-bold text-slate-800">Add Bill</h2>
           <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleAddBillModal()">
             <i data-lucide="x" class="w-3.5 h-3.5"></i>
           </button>
@@ -620,7 +620,7 @@
           <div id="add-bill-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
 
           <div class="space-y-1">
-            <label for="bill-name-input" class="text-[11px] font-semibold text-slate-600">Bill / Expense Name</label>
+            <label for="bill-name-input" class="text-[11px] font-semibold text-slate-600">Bill Name</label>
             <input id="bill-name-input" type="text" placeholder="e.g. Meralco Electric, Condo Rent, WiFi" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400" />
           </div>
 

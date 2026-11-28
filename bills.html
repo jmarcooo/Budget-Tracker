@@ -1,5 +1,16 @@
 <div class="px-4 py-4 space-y-4 mx-auto w-full pb-24 scrollbar-hide">
 
+  <!-- Bills Header & Month Filter -->
+  <div class="flex justify-between items-center pb-2.5 border-b border-slate-200 gap-2">
+    <h2 class="text-[15px] font-bold text-slate-800">Bills</h2>
+    <div class="relative">
+      <select id="bills-month-select" onchange="setBillMonth(this.value)" class="bg-white border border-slate-200 rounded-xl pl-3 pr-7 py-1.5 text-[11px] font-semibold text-slate-700 appearance-none outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] shadow-sm cursor-pointer">
+        <option value="all">All Months</option>
+      </select>
+      <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+    </div>
+  </div>
+
   <!-- Bills Summary Cards -->
   <div class="grid grid-cols-2 gap-3">
     <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex flex-col justify-between h-28">
@@ -43,9 +54,9 @@
     </div>
   </div>
 
-  <!-- Header & Add Bill Action -->
+  <!-- Section Title & Add Bill Action -->
   <div class="flex items-center justify-between pt-1">
-    <h2 class="text-[15px] font-bold text-slate-800">Bills &amp; Expenses</h2>
+    <h3 class="text-[14px] font-bold text-slate-800">Scheduled Bills</h3>
     <button type="button" onclick="toggleAddBillModal()" class="bg-[#00895c] hover:bg-[#007a52] text-white px-3.5 py-2 rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-sm transition-colors">
       <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Bill
     </button>
@@ -66,8 +77,8 @@
       <div class="w-12 h-12 bg-[#fbe7e6] rounded-2xl flex items-center justify-center mx-auto mb-3">
         <i data-lucide="receipt" class="w-6 h-6 text-[#c93b32]"></i>
       </div>
-      <h3 class="font-bold text-[15px] text-slate-800">No bills or scheduled expenses yet</h3>
-      <p class="text-[12px] text-slate-500 mt-1 mb-4">Add rent, utilities, subscriptions, or upcoming expenses to track due dates and mark them paid.</p>
+      <h3 class="font-bold text-[15px] text-slate-800">No bills yet</h3>
+      <p class="text-[12px] text-slate-500 mt-1 mb-4">Add rent, utilities, or subscriptions to track due dates and mark them paid.</p>
       <button type="button" onclick="toggleAddBillModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
         <i data-lucide="plus" class="w-4 h-4"></i> Add First Bill
       </button>

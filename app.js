@@ -65,6 +65,7 @@ function createInitialState() {
     activityVisibleCount: ACTIVITY_PAGE_SIZE,
     bills: [],
     billFilter: 'all', // 'all' | 'unpaid' | 'overdue' | 'paid' | 'shared'
+    billMonth: getMonthKey(new Date()), // 'YYYY-MM' (defaults to current month) or 'all'
     activePayBillId: null,
     analyticsRange: 6,
     spendingScope: 'all', // 'all' | 'shared'
@@ -1287,7 +1288,7 @@ function handleCreateBill() {
   const note = (noteInput?.value || '').trim();
 
   if (!name) {
-    showFormError('add-bill-error', 'Please enter a bill or expense name.');
+    showFormError('add-bill-error', 'Please enter a bill name.');
     return;
   }
   if (Number.isNaN(amount) || amount <= 0) {
@@ -1449,6 +1450,17 @@ function deleteBill(billId) {
 
 function setBillFilter(filter) {
   state.billFilter = filter;
+  renderBillsPage();
+}
+
+function getBillMonthKey(bill) {
+  const due = parseLocalDate(bill.dueDate);
+  if (due) return getMonthKey(due);
+  return getMonthKey(bill.createdAt || new Date());
+}
+
+function setBillMonth(monthKey) {
+  state.billMonth = monthKey || 'all';
   renderBillsPage();
 }
 
@@ -2261,6 +2273,7 @@ function renderAnalyticsWidgets() {
 }
 
 function renderBillsPage() {
+  const monthSelect = document.getElementById('bills-month-select');
   const unpaidTotalEl = document.getElementById('bills-unpaid-total');
   const unpaidCountEl = document.getElementById('bills-unpaid-count');
   const paidTotalEl = document.getElementById('bills-paid-total');
@@ -2272,13 +2285,36 @@ function renderBillsPage() {
 
   if (!listEl) return;
 
-  const unpaidBills = state.bills.filter((b) => !b.paid);
-  const paidBills = state.bills.filter((b) => b.paid);
-  const overdueBills = state.bills.filter((b) => isBillOverdue(b));
+  if (monthSelect) {
+    const nowYear = new Date().getFullYear();
+    const monthKeys = new Set();
+    for (let m = 1; m <= 12; m++) {
+      monthKeys.add(`${nowYear}-${String(m).padStart(2, '0')}`);
+    }
+    state.bills.forEach((b) => monthKeys.add(getBillMonthKey(b)));
+    if (state.billMonth !== 'all') monthKeys.add(state.billMonth);
+
+    const sortedKeys = Array.from(monthKeys).sort();
+    monthSelect.innerHTML =
+      '<option value="all">All Months</option>' +
+      sortedKeys
+        .map((key) => `<option value="${key}">${escapeHtml(formatMonthKeyLabel(key))}</option>`)
+        .join('');
+    monthSelect.value = state.billMonth;
+  }
+
+  const monthBills =
+    state.billMonth === 'all'
+      ? state.bills
+      : state.bills.filter((b) => getBillMonthKey(b) === state.billMonth);
+
+  const unpaidBills = monthBills.filter((b) => !b.paid);
+  const paidBills = monthBills.filter((b) => b.paid);
+  const overdueBills = monthBills.filter((b) => isBillOverdue(b));
 
   const unpaidTotal = unpaidBills.reduce((sum, b) => sum + b.amount, 0);
   const paidTotal = paidBills.reduce((sum, b) => sum + (b.paidAmount ?? b.amount), 0);
-  const totalCount = state.bills.length;
+  const totalCount = monthBills.length;
   const pct = totalCount > 0 ? Math.round((paidBills.length / totalCount) * 100) : 0;
 
   if (unpaidTotalEl) unpaidTotalEl.textContent = formatCurrency(unpaidTotal);
@@ -2309,7 +2345,7 @@ function renderBillsPage() {
       : 'bill-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold';
   });
 
-  let filtered = state.bills.filter((b) => {
+  let filtered = monthBills.filter((b) => {
     if (state.billFilter === 'unpaid') return !b.paid;
     if (state.billFilter === 'overdue') return isBillOverdue(b);
     if (state.billFilter === 'paid') return b.paid;
@@ -2326,16 +2362,20 @@ function renderBillsPage() {
 
   if (filtered.length === 0) {
     const isFilteredEmpty = state.bills.length > 0;
+    const monthNote =
+      state.billMonth !== 'all'
+        ? `No bills for ${formatMonthKeyLabel(state.billMonth)}`
+        : 'No bills match this filter';
     listEl.innerHTML = `
       <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
         <div class="w-12 h-12 bg-[#fbe7e6] rounded-2xl flex items-center justify-center mx-auto mb-3">
           <i data-lucide="receipt" class="w-6 h-6 text-[#c93b32]"></i>
         </div>
-        <h3 class="font-bold text-[15px] text-slate-800">${isFilteredEmpty ? 'No bills match this filter' : 'No bills or scheduled expenses yet'}</h3>
+        <h3 class="font-bold text-[15px] text-slate-800">${isFilteredEmpty ? monthNote : 'No bills yet'}</h3>
         <p class="text-[12px] text-slate-500 mt-1 mb-4">${
           isFilteredEmpty
-            ? 'Switch filter tabs or add a new bill to track.'
-            : 'Add rent, utilities, subscriptions, or upcoming expenses to track due dates and mark them paid.'
+            ? 'Switch months, change filters, or add a new bill.'
+            : 'Add rent, utilities, or subscriptions to track due dates and mark them paid.'
         }</p>
         <button type="button" onclick="toggleAddBillModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
           <i data-lucide="plus" class="w-4 h-4"></i> ${isFilteredEmpty ? 'Add Bill' : 'Add First Bill'}
@@ -2426,7 +2466,7 @@ const PAGE_TITLES = {
   dashboard: 'Dashboard',
   goals: 'Goals',
   activity: 'Activity',
-  bills: 'Bills & Expenses',
+  bills: 'Bills',
 };
 
 function navigateTo(pageName) {
