@@ -47,31 +47,45 @@
       </div>
 
       <!-- Bottom Navigation -->
-      <nav class="absolute bottom-0 w-full bg-[#f8f9fa] border-t border-slate-200 px-6 py-2 flex justify-between items-center z-50 pb-safe">
-        <div data-page="dashboard" class="nav-item flex flex-col items-center gap-1 text-[#006e49] mt-1 cursor-pointer active-nav" onclick="loadPage('dashboard', 'Dashboard', this)">
-          <i data-lucide="home" class="w-[26px] h-[26px] fill-[#006e49] text-white stroke-[1.5] nav-icon"></i>
-          <span class="text-[11px] font-bold">Dashboard</span>
-        </div>
-        <div data-page="goals" class="nav-item flex flex-col items-center gap-1 text-slate-500 relative mt-1 cursor-pointer" onclick="loadPage('goals', 'Goals', this)">
-          <i data-lucide="target" class="w-[26px] h-[26px] nav-icon"></i>
-          <span class="text-[11px] font-semibold">Goals</span>
-        </div>
+      <nav class="absolute bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200/80 px-2 pt-1.5 pb-2 grid grid-cols-5 items-end z-50 pb-safe shadow-[0_-4px_16px_rgba(15,23,42,0.04)]">
+        <button type="button" data-page="dashboard" class="nav-item active-nav group relative flex flex-col items-center justify-end gap-1 py-1 text-[#006e49] cursor-pointer transition-colors" onclick="loadPage('dashboard', 'Dashboard', this)">
+          <span class="nav-indicator absolute -top-1.5 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-100 scale-x-100"></span>
+          <span class="nav-pill w-11 h-7 rounded-full bg-[#e0faee] ring-1 ring-[#b7efd7] flex items-center justify-center transition-all duration-200">
+            <i data-lucide="home" class="w-[19px] h-[19px] stroke-[2.25] nav-icon"></i>
+          </span>
+          <span class="nav-label text-[10px] leading-none font-bold tracking-tight">Dashboard</span>
+        </button>
 
-        <div class="relative -top-5 flex flex-col items-center cursor-pointer" onclick="toggleTrackModal()">
-          <div class="w-14 h-14 bg-[#006e49] rounded-full flex items-center justify-center shadow-lg shadow-[#006e49]/30 text-white border-[3px] border-white hover:bg-[#005a4a] transition-colors">
-            <i data-lucide="plus" class="w-7 h-7" stroke-width="2.5"></i>
-          </div>
-          <span class="text-[11px] font-semibold text-slate-600 mt-0.5">Track</span>
-        </div>
+        <button type="button" data-page="goals" class="nav-item group relative flex flex-col items-center justify-end gap-1 py-1 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors" onclick="loadPage('goals', 'Goals', this)">
+          <span class="nav-indicator absolute -top-1.5 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-0 scale-x-0"></span>
+          <span class="nav-pill w-11 h-7 rounded-full bg-transparent flex items-center justify-center transition-all duration-200 group-hover:bg-slate-100">
+            <i data-lucide="target" class="w-[19px] h-[19px] stroke-[1.85] nav-icon"></i>
+          </span>
+          <span class="nav-label text-[10px] leading-none font-semibold tracking-tight">Goals</span>
+        </button>
 
-        <div data-page="activity" class="nav-item flex flex-col items-center gap-1 text-slate-500 mt-1 cursor-pointer" onclick="loadPage('activity', 'Activity', this)">
-          <i data-lucide="file-text" class="w-[26px] h-[26px] nav-icon"></i>
-          <span class="text-[11px] font-semibold">Activity</span>
-        </div>
-        <div data-page="bills" class="nav-item flex flex-col items-center gap-1 text-slate-500 mt-1 cursor-pointer" onclick="loadPage('bills', 'Bills & Expenses', this)">
-          <i data-lucide="receipt" class="w-[26px] h-[26px] nav-icon"></i>
-          <span class="text-[11px] font-semibold">Bills</span>
-        </div>
+        <button type="button" class="group relative flex flex-col items-center justify-end gap-1 py-1 cursor-pointer" onclick="toggleTrackModal()">
+          <span class="-mt-6 w-12 h-12 bg-[#006e49] group-hover:bg-[#005a3b] active:scale-95 rounded-full flex items-center justify-center shadow-lg shadow-[#006e49]/30 text-white border-[3px] border-white transition-all">
+            <i data-lucide="plus" class="w-6 h-6" stroke-width="2.5"></i>
+          </span>
+          <span class="text-[10px] leading-none font-bold text-slate-600 tracking-tight">Track</span>
+        </button>
+
+        <button type="button" data-page="activity" class="nav-item group relative flex flex-col items-center justify-end gap-1 py-1 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors" onclick="loadPage('activity', 'Activity', this)">
+          <span class="nav-indicator absolute -top-1.5 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-0 scale-x-0"></span>
+          <span class="nav-pill w-11 h-7 rounded-full bg-transparent flex items-center justify-center transition-all duration-200 group-hover:bg-slate-100">
+            <i data-lucide="file-text" class="w-[19px] h-[19px] stroke-[1.85] nav-icon"></i>
+          </span>
+          <span class="nav-label text-[10px] leading-none font-semibold tracking-tight">Activity</span>
+        </button>
+
+        <button type="button" data-page="bills" class="nav-item group relative flex flex-col items-center justify-end gap-1 py-1 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors" onclick="loadPage('bills', 'Bills & Expenses', this)">
+          <span class="nav-indicator absolute -top-1.5 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-0 scale-x-0"></span>
+          <span class="nav-pill w-11 h-7 rounded-full bg-transparent flex items-center justify-center transition-all duration-200 group-hover:bg-slate-100">
+            <i data-lucide="receipt" class="w-[19px] h-[19px] stroke-[1.85] nav-icon"></i>
+          </span>
+          <span class="nav-label text-[10px] leading-none font-semibold tracking-tight">Bills</span>
+        </button>
       </nav>
 
       <!-- ===================== SAVINGS / ACCOUNTS DRAWER ===================== -->

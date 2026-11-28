@@ -2447,29 +2447,59 @@ async function loadPage(pageName, title, element) {
     // Update nav styles
     document.querySelectorAll('.nav-item').forEach((item) => {
       item.classList.remove('text-[#006e49]', 'active-nav');
-      item.classList.add('text-slate-500');
+      item.classList.add('text-slate-400', 'hover:text-slate-600');
+
+      const indicator = item.querySelector('.nav-indicator');
+      if (indicator) {
+        indicator.classList.remove('opacity-100', 'scale-x-100');
+        indicator.classList.add('opacity-0', 'scale-x-0');
+      }
+
+      const pill = item.querySelector('.nav-pill');
+      if (pill) {
+        pill.classList.remove('bg-[#e0faee]', 'ring-1', 'ring-[#b7efd7]');
+        pill.classList.add('bg-transparent', 'group-hover:bg-slate-100');
+      }
 
       const icon = item.querySelector('.nav-icon');
-      if (icon) icon.classList.remove('fill-[#006e49]', 'text-white', 'stroke-[1.5]');
+      if (icon) {
+        icon.classList.remove('stroke-[2.25]');
+        icon.classList.add('stroke-[1.85]');
+      }
 
-      const text = item.querySelector('span');
-      if (text) {
-        text.classList.remove('font-bold');
-        text.classList.add('font-semibold');
+      const label = item.querySelector('.nav-label');
+      if (label) {
+        label.classList.remove('font-bold');
+        label.classList.add('font-semibold');
       }
     });
 
     if (element) {
-      element.classList.remove('text-slate-500');
+      element.classList.remove('text-slate-400', 'hover:text-slate-600');
       element.classList.add('text-[#006e49]', 'active-nav');
 
-      const icon = element.querySelector('.nav-icon');
-      if (icon) icon.classList.add('fill-[#006e49]', 'text-white', 'stroke-[1.5]');
+      const indicator = element.querySelector('.nav-indicator');
+      if (indicator) {
+        indicator.classList.remove('opacity-0', 'scale-x-0');
+        indicator.classList.add('opacity-100', 'scale-x-100');
+      }
 
-      const text = element.querySelector('span');
-      if (text) {
-        text.classList.remove('font-semibold');
-        text.classList.add('font-bold');
+      const pill = element.querySelector('.nav-pill');
+      if (pill) {
+        pill.classList.remove('bg-transparent', 'group-hover:bg-slate-100');
+        pill.classList.add('bg-[#e0faee]', 'ring-1', 'ring-[#b7efd7]');
+      }
+
+      const icon = element.querySelector('.nav-icon');
+      if (icon) {
+        icon.classList.remove('stroke-[1.85]');
+        icon.classList.add('stroke-[2.25]');
+      }
+
+      const label = element.querySelector('.nav-label');
+      if (label) {
+        label.classList.remove('font-semibold');
+        label.classList.add('font-bold');
       }
     }
 
