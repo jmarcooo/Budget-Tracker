@@ -48,11 +48,12 @@ const PRIORITY_LABELS = {
 };
 
 const BILL_FREQUENCY_META = {
-  monthly: { label: 'Monthly', repeating: true, count: 12, hint: 'Auto-adds for the next 12 succeeding months.' },
-  biweekly: { label: 'Bi-weekly', repeating: true, count: 26, hint: 'Auto-adds every 2 weeks across the next 12 months.' },
-  weekly: { label: 'Weekly', repeating: true, count: 52, hint: 'Auto-adds every week across the next 12 months.' },
-  quarterly: { label: 'Quarterly', repeating: true, count: 4, hint: 'Auto-adds every 3 months across the next 12 months.' },
-  oneoff: { label: 'One-time', repeating: false, count: 1, hint: '' },
+  monthly: { label: 'Monthly', repeating: true, defaultCount: 12, unitSingular: 'month', unitPlural: 'months' },
+  biweekly: { label: 'Bi-weekly', repeating: true, defaultCount: 12, unitSingular: 'payment', unitPlural: 'payments' },
+  weekly: { label: 'Weekly', repeating: true, defaultCount: 12, unitSingular: 'week', unitPlural: 'weeks' },
+  quarterly: { label: 'Quarterly', repeating: true, defaultCount: 4, unitSingular: 'quarter', unitPlural: 'quarters' },
+  annual: { label: 'Annually', repeating: true, defaultCount: 3, unitSingular: 'year', unitPlural: 'years' },
+  oneoff: { label: 'One-time', repeating: false, defaultCount: 1, unitSingular: 'bill', unitPlural: 'bills' },
 };
 
 const ACTIVITY_PAGE_SIZE = 10;
@@ -76,6 +77,7 @@ function createInitialState() {
     billMonth: getMonthKey(new Date()), // 'YYYY-MM' (defaults to current month) or 'all'
     activePayBillId: null,
     activeDeleteBillId: null,
+    activeEditBillId: null,
     analyticsRange: 6,
     spendingScope: 'all', // 'all' | 'shared'
     currentPage: 'dashboard',
@@ -428,19 +430,53 @@ function getTodayDateInputValue() {
   return formatDateInputValue(new Date());
 }
 
+function onBillFrequencyChange() {
+  const freqSel = document.getElementById('bill-frequency-select');
+  const countInput = document.getElementById('bill-repeat-count-input');
+  if (freqSel && countInput) {
+    const meta = BILL_FREQUENCY_META[freqSel.value] || BILL_FREQUENCY_META.oneoff;
+    countInput.value = meta.defaultCount;
+  }
+  updateBillRepeatHint();
+}
+
 function updateBillRepeatHint() {
   const freqSel = document.getElementById('bill-frequency-select');
-  const hintBox = document.getElementById('bill-repeat-hint');
+  const wrapper = document.getElementById('bill-repeat-wrapper');
+  const countInput = document.getElementById('bill-repeat-count-input');
+  const unitEl = document.getElementById('bill-repeat-unit');
   const hintText = document.getElementById('bill-repeat-hint-text');
-  if (!freqSel || !hintBox || !hintText) return;
+  const dueInput = document.getElementById('bill-due-input');
+  if (!freqSel || !wrapper || !hintText) return;
 
-  const meta = BILL_FREQUENCY_META[freqSel.value] || BILL_FREQUENCY_META.oneoff;
-  if (meta.repeating && meta.hint) {
-    hintText.textContent = meta.hint;
-    hintBox.classList.remove('hidden');
-  } else {
-    hintBox.classList.add('hidden');
+  const freq = freqSel.value;
+  const meta = BILL_FREQUENCY_META[freq] || BILL_FREQUENCY_META.oneoff;
+  if (!meta.repeating) {
+    wrapper.classList.add('hidden');
+    return;
   }
+
+  wrapper.classList.remove('hidden');
+  const rawCount = parseInt(countInput?.value || meta.defaultCount, 10);
+  const count = Number.isNaN(rawCount) ? meta.defaultCount : Math.max(1, Math.min(60, rawCount));
+
+  if (unitEl) {
+    unitEl.textContent = count === 1 ? meta.unitSingular : meta.unitPlural;
+  }
+
+  const startStr = dueInput?.value || getTodayDateInputValue();
+  const dates = generateBillDueDates(startStr, freq, count);
+  if (dates.length === 1) {
+    hintText.textContent = `Schedules 1 bill on ${formatShortDate(dates[0])}.`;
+  } else {
+    hintText.textContent = `Schedules ${dates.length} ${meta.label.toLowerCase()} bills (${formatShortDate(dates[0])} – ${formatShortDate(dates[dates.length - 1])}). Amounts can be edited per month anytime.`;
+  }
+}
+
+function formatShortDate(dateStr) {
+  const d = parseLocalDate(dateStr);
+  if (!d) return dateStr;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function toggleAddBillModal() {
@@ -508,6 +544,43 @@ function openDeleteBillModal(billId) {
 function closeDeleteBillModal() {
   state.activeDeleteBillId = null;
   closeSheet('delete-bill-modal', 'delete-bill-modal-backdrop');
+}
+
+function openEditBillModal(billId) {
+  const bill = state.bills.find((b) => b.id === billId);
+  if (!bill) return;
+  state.activeEditBillId = billId;
+  showFormError('edit-bill-error', '');
+
+  const nameInput = document.getElementById('edit-bill-name-input');
+  const amountInput = document.getElementById('edit-bill-amount-input');
+  const dueInput = document.getElementById('edit-bill-due-input');
+  const noteInput = document.getElementById('edit-bill-note-input');
+  const scopeWrapper = document.getElementById('edit-bill-scope-wrapper');
+  const scopeSelect = document.getElementById('edit-bill-scope-select');
+
+  if (nameInput) nameInput.value = bill.name;
+  if (amountInput) amountInput.value = bill.amount.toFixed(2);
+  if (dueInput) dueInput.value = bill.dueDate || getTodayDateInputValue();
+  if (noteInput) noteInput.value = bill.note || '';
+
+  const hasFutureUnpaid = Boolean(
+    bill.seriesId &&
+      state.bills.some(
+        (b) => b.id !== bill.id && !b.paid && b.seriesId === bill.seriesId && (b.dueDate || '') > (bill.dueDate || '')
+      )
+  );
+  if (scopeWrapper) scopeWrapper.classList.toggle('hidden', !hasFutureUnpaid);
+  if (scopeSelect) scopeSelect.value = 'single';
+
+  openSheet('edit-bill-modal', 'edit-bill-modal-backdrop');
+  refreshIcons();
+  setTimeout(() => amountInput?.focus(), 180);
+}
+
+function closeEditBillModal() {
+  state.activeEditBillId = null;
+  closeSheet('edit-bill-modal', 'edit-bill-modal-backdrop');
 }
 
 // ============================================================================
@@ -1328,16 +1401,20 @@ function addDaysLocal(baseDate, daysToAdd) {
   return new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + daysToAdd);
 }
 
-function generateBillDueDates(startDateStr, frequency) {
+function generateBillDueDates(startDateStr, frequency, customCount = null) {
   const base = parseLocalDate(startDateStr) || getStartOfToday();
   const meta = BILL_FREQUENCY_META[frequency] || BILL_FREQUENCY_META.oneoff;
   if (!meta.repeating) return [formatDateInputValue(base)];
 
+  const raw = customCount !== null ? parseInt(customCount, 10) : meta.defaultCount;
+  const count = Number.isNaN(raw) ? meta.defaultCount : Math.max(1, Math.min(60, raw));
+
   const dates = [];
-  for (let i = 0; i < meta.count; i++) {
+  for (let i = 0; i < count; i++) {
     let nextDate = base;
     if (frequency === 'monthly') nextDate = addMonthsClamped(base, i);
     else if (frequency === 'quarterly') nextDate = addMonthsClamped(base, i * 3);
+    else if (frequency === 'annual') nextDate = addMonthsClamped(base, i * 12);
     else if (frequency === 'biweekly') nextDate = addDaysLocal(base, i * 14);
     else if (frequency === 'weekly') nextDate = addDaysLocal(base, i * 7);
     dates.push(formatDateInputValue(nextDate));
@@ -1351,6 +1428,7 @@ function handleCreateBill() {
   const dueInput = document.getElementById('bill-due-input');
   const catSelect = document.getElementById('bill-category-select');
   const freqSelect = document.getElementById('bill-frequency-select');
+  const repeatCountInput = document.getElementById('bill-repeat-count-input');
   const respSelect = document.getElementById('bill-responsibility-select');
   const memberSelect = document.getElementById('bill-member-select');
   const noteInput = document.getElementById('bill-note-input');
@@ -1375,8 +1453,19 @@ function handleCreateBill() {
 
   const catMeta = CATEGORY_META[category] || CATEGORY_META.bills;
   const freqMeta = BILL_FREQUENCY_META[frequency] || BILL_FREQUENCY_META.oneoff;
-  const dueDates = generateBillDueDates(dueDate, frequency);
-  const seriesId = freqMeta.repeating ? generateId('series') : null;
+
+  let repeatCount = 1;
+  if (freqMeta.repeating) {
+    const parsedCount = parseInt(repeatCountInput?.value || freqMeta.defaultCount, 10);
+    if (Number.isNaN(parsedCount) || parsedCount < 1 || parsedCount > 60) {
+      showFormError('add-bill-error', 'Repeat count must be between 1 and 60.');
+      return;
+    }
+    repeatCount = parsedCount;
+  }
+
+  const dueDates = generateBillDueDates(dueDate, frequency, repeatCount);
+  const seriesId = freqMeta.repeating && dueDates.length > 1 ? generateId('series') : null;
   const createdAt = new Date();
 
   dueDates.forEach((occurrenceDate, idx) => {
@@ -1384,6 +1473,7 @@ function handleCreateBill() {
       id: generateId('bill'),
       seriesId,
       occurrenceIndex: idx + 1,
+      totalOccurrences: dueDates.length,
       name,
       amount,
       dueDate: occurrenceDate,
@@ -1402,9 +1492,10 @@ function handleCreateBill() {
     });
   });
 
-  const scheduleSummary = freqMeta.repeating
-    ? `${freqMeta.label} • ${dueDates.length} occurrences starting ${formatDueDateLabel(dueDate)}`
-    : formatDueDateLabel(dueDate);
+  const scheduleSummary =
+    freqMeta.repeating && dueDates.length > 1
+      ? `${freqMeta.label} • ${dueDates.length} occurrences (${formatShortDate(dueDates[0])} – ${formatShortDate(dueDates[dueDates.length - 1])})`
+      : formatDueDateLabel(dueDate);
 
   addActivity({
     kind: 'expense',
@@ -1425,9 +1516,62 @@ function handleCreateBill() {
   closeSheet('add-bill-modal', 'add-bill-modal-backdrop');
   renderCurrentPage();
   showToast(
-    freqMeta.repeating
+    freqMeta.repeating && dueDates.length > 1
       ? `Added "${name}" (${dueDates.length} ${freqMeta.label.toLowerCase()} bills)`
       : `Bill "${name}" added`
+  );
+}
+
+function handleSaveBillEdit() {
+  const bill = state.bills.find((b) => b.id === state.activeEditBillId);
+  if (!bill) return;
+
+  const nameInput = document.getElementById('edit-bill-name-input');
+  const amountInput = document.getElementById('edit-bill-amount-input');
+  const dueInput = document.getElementById('edit-bill-due-input');
+  const noteInput = document.getElementById('edit-bill-note-input');
+  const scopeSelect = document.getElementById('edit-bill-scope-select');
+
+  const name = (nameInput?.value || '').trim();
+  const amount = parseFloat(amountInput?.value);
+  const dueDate = dueInput?.value || bill.dueDate;
+  const note = (noteInput?.value || '').trim();
+  const scope = scopeSelect?.value || 'single';
+
+  if (!name) {
+    showFormError('edit-bill-error', 'Please enter a bill name.');
+    return;
+  }
+  if (Number.isNaN(amount) || amount <= 0) {
+    showFormError('edit-bill-error', 'Please enter a valid amount greater than 0.');
+    return;
+  }
+
+  const originalDueDate = bill.dueDate || '';
+  bill.name = name;
+  bill.amount = amount;
+  bill.dueDate = dueDate;
+  bill.note = note;
+
+  let updatedCount = 1;
+  if (scope === 'future' && bill.seriesId) {
+    state.bills.forEach((b) => {
+      if (b.id !== bill.id && !b.paid && b.seriesId === bill.seriesId && (b.dueDate || '') > originalDueDate) {
+        b.name = name;
+        b.amount = amount;
+        b.note = note;
+        updatedCount += 1;
+      }
+    });
+  }
+
+  showFormError('edit-bill-error', '');
+  closeEditBillModal();
+  renderCurrentPage();
+  showToast(
+    updatedCount > 1
+      ? `Updated ${updatedCount} bills (${formatCurrency(amount)})`
+      : `Updated "${name}" to ${formatCurrency(amount)}`
   );
 }
 
@@ -2522,7 +2666,10 @@ function renderBillsPage() {
       const overdue = isBillOverdue(bill);
       const dueSoon = isBillDueSoon(bill);
       const freqMeta = BILL_FREQUENCY_META[bill.frequency] || BILL_FREQUENCY_META.oneoff;
-      const freqLabel = freqMeta.label;
+      const freqLabel =
+        freqMeta.repeating && bill.totalOccurrences > 1
+          ? `${freqMeta.label} • ${bill.occurrenceIndex}/${bill.totalOccurrences}`
+          : freqMeta.label;
       const scopeLabel = bill.responsibility === 'shared' ? 'Shared' : 'Personal';
 
       let statusBadge = `<span class="bg-[#eaf1fb] text-[#1c3f60] text-[10px] font-bold px-2.5 py-0.5 rounded-full">Upcoming</span>`;
@@ -2539,6 +2686,12 @@ function renderBillsPage() {
       const subline = bill.paid
         ? `Paid by ${escapeHtml(getMemberLabel(bill.paidBy))} • ${escapeHtml(bill.paidAccountName || 'External')}`
         : `${formatDueDateLabel(bill.dueDate)}`;
+
+      const editBtn = bill.paid
+        ? ''
+        : `<button type="button" title="Edit bill" onclick="openEditBillModal('${escapeHtml(bill.id)}')" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors">
+             <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+           </button>`;
 
       const actionBtn = bill.paid
         ? `<button type="button" onclick="undoBillPayment('${escapeHtml(bill.id)}')" class="bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold px-3 py-1.5 rounded-xl flex items-center gap-1 transition-colors">
@@ -2576,7 +2729,8 @@ function renderBillsPage() {
               </span>
               <span class="bg-[#eef3fb] text-[#294c6f] text-[10px] font-semibold px-2 py-0.5 rounded-md">${scopeLabel}</span>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
+            <div class="flex items-center gap-1 shrink-0">
+              ${editBtn}
               <button type="button" title="Delete bill" onclick="deleteBill('${escapeHtml(bill.id)}')" class="w-8 h-8 rounded-xl hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center transition-colors">
                 <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
               </button>

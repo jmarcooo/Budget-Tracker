@@ -635,7 +635,7 @@
 
             <div class="space-y-1">
               <label for="bill-due-input" class="text-[11px] font-semibold text-slate-600">Due Date</label>
-              <input id="bill-due-input" type="date" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-semibold text-slate-700 outline-none focus:border-[#006e49]" />
+              <input id="bill-due-input" type="date" onchange="updateBillRepeatHint()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-semibold text-slate-700 outline-none focus:border-[#006e49]" />
             </div>
           </div>
 
@@ -659,11 +659,12 @@
             <div class="space-y-1">
               <label for="bill-frequency-select" class="text-[11px] font-semibold text-slate-600">Frequency</label>
               <div class="relative">
-                <select id="bill-frequency-select" onchange="updateBillRepeatHint()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                <select id="bill-frequency-select" onchange="onBillFrequencyChange()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
                   <option value="monthly">Monthly</option>
                   <option value="biweekly">Bi-weekly</option>
                   <option value="weekly">Weekly</option>
                   <option value="quarterly">Quarterly</option>
+                  <option value="annual">Annually</option>
                   <option value="oneoff">One-time</option>
                 </select>
                 <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -671,9 +672,18 @@
             </div>
           </div>
 
-          <div id="bill-repeat-hint" class="bg-[#e0faee]/70 text-[#006e49] text-[11px] font-semibold px-3 py-2 rounded-xl flex items-center gap-2">
-            <i data-lucide="repeat" class="w-3.5 h-3.5 shrink-0"></i>
-            <span id="bill-repeat-hint-text">Auto-adds for the next 12 succeeding months.</span>
+          <!-- Repeating Duration Controls -->
+          <div id="bill-repeat-wrapper" class="bg-[#e0faee]/50 border border-[#b7efd7] rounded-2xl p-3 space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <label for="bill-repeat-count-input" class="text-[11px] font-bold text-[#006e49] flex items-center gap-1.5">
+                <i data-lucide="repeat" class="w-3.5 h-3.5 shrink-0"></i> Repeat for
+              </label>
+              <div class="flex items-center gap-1.5">
+                <input id="bill-repeat-count-input" type="number" min="1" max="60" value="12" oninput="updateBillRepeatHint()" class="w-16 bg-white border border-[#b7efd7] rounded-lg px-2 py-1 text-center text-[12px] font-bold text-slate-800 outline-none focus:border-[#006e49]" />
+                <span id="bill-repeat-unit" class="text-[11px] font-bold text-[#006e49] min-w-[54px]">months</span>
+              </div>
+            </div>
+            <p id="bill-repeat-hint-text" class="text-[10.5px] font-semibold text-[#006e49]/80 leading-snug"></p>
           </div>
 
           <div class="grid grid-cols-2 gap-3">
@@ -790,6 +800,67 @@
             Delete This &amp; Future Occurrences
           </button>
         </div>
+      </div>
+
+      <!-- ===================== EDIT BILL MODAL ===================== -->
+      <div id="edit-bill-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeEditBillModal()"></div>
+
+      <div id="edit-bill-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <h2 class="text-[15px] font-bold text-slate-800">Edit Bill</h2>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="closeEditBillModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <form onsubmit="event.preventDefault(); handleSaveBillEdit();" class="px-6 pt-2 pb-6 space-y-3.5 overflow-y-auto">
+          <div id="edit-bill-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
+          <div class="space-y-1">
+            <label for="edit-bill-name-input" class="text-[11px] font-semibold text-slate-600">Bill Name</label>
+            <input id="edit-bill-name-input" type="text" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49]" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label for="edit-bill-amount-input" class="text-[11px] font-semibold text-slate-600">Amount Due</label>
+              <div class="flex items-center w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus-within:border-[#006e49]">
+                <span class="text-slate-400 font-bold mr-1.5 text-[12px]">₱</span>
+                <input id="edit-bill-amount-input" type="number" step="0.01" min="0.01" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none" />
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label for="edit-bill-due-input" class="text-[11px] font-semibold text-slate-600">Due Date</label>
+              <input id="edit-bill-due-input" type="date" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-semibold text-slate-700 outline-none focus:border-[#006e49]" />
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <label for="edit-bill-note-input" class="text-[11px] font-semibold text-slate-600">Note (Optional)</label>
+            <input id="edit-bill-note-input" type="text" placeholder="e.g. Higher usage this month" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] placeholder:text-slate-400" />
+          </div>
+
+          <!-- Apply scope (shown only for repeating bills with future unpaid occurrences) -->
+          <div id="edit-bill-scope-wrapper" class="hidden space-y-1.5 bg-slate-50 border border-slate-200 rounded-2xl p-3">
+            <label for="edit-bill-scope-select" class="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+              <i data-lucide="repeat" class="w-3.5 h-3.5 text-[#006e49]"></i> Apply changes to
+            </label>
+            <div class="relative">
+              <select id="edit-bill-scope-select" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] pr-8">
+                <option value="single">This bill only (variable amount)</option>
+                <option value="future">This &amp; future unpaid bills</option>
+              </select>
+              <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            </div>
+          </div>
+
+          <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-1 transition-colors">
+            Save Changes
+          </button>
+        </form>
       </div>
 
       <!-- ===================== USER SELECTION OVERLAY ===================== -->
