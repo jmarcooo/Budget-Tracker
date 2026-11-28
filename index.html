@@ -659,14 +659,21 @@
             <div class="space-y-1">
               <label for="bill-frequency-select" class="text-[11px] font-semibold text-slate-600">Frequency</label>
               <div class="relative">
-                <select id="bill-frequency-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                <select id="bill-frequency-select" onchange="updateBillRepeatHint()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
                   <option value="monthly">Monthly</option>
+                  <option value="biweekly">Bi-weekly</option>
                   <option value="weekly">Weekly</option>
+                  <option value="quarterly">Quarterly</option>
                   <option value="oneoff">One-time</option>
                 </select>
                 <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
               </div>
             </div>
+          </div>
+
+          <div id="bill-repeat-hint" class="bg-[#e0faee]/70 text-[#006e49] text-[11px] font-semibold px-3 py-2 rounded-xl flex items-center gap-2">
+            <i data-lucide="repeat" class="w-3.5 h-3.5 shrink-0"></i>
+            <span id="bill-repeat-hint-text">Auto-adds for the next 12 succeeding months.</span>
           </div>
 
           <div class="grid grid-cols-2 gap-3">
@@ -759,6 +766,30 @@
             Confirm Payment
           </button>
         </form>
+      </div>
+
+      <!-- ===================== DELETE REPEATING BILL MODAL ===================== -->
+      <div id="delete-bill-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeDeleteBillModal()"></div>
+
+      <div id="delete-bill-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <h2 class="text-[15px] font-bold text-slate-800">Delete Repeating Bill</h2>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="closeDeleteBillModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <div class="px-6 pt-2 pb-7 space-y-2.5">
+          <p id="delete-bill-desc" class="text-[12px] text-slate-500 mb-3">Choose whether to delete only this bill or all upcoming repeats.</p>
+          <button type="button" id="delete-bill-one-btn" onclick="confirmDeleteBill('single')" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-3 text-[12px] rounded-xl transition-colors">
+            Delete Only This Occurrence
+          </button>
+          <button type="button" id="delete-bill-future-btn" onclick="confirmDeleteBill('future')" class="w-full bg-[#fbe7e6] hover:bg-[#f6d3d1] text-[#c93b32] font-bold py-3 text-[12px] rounded-xl transition-colors">
+            Delete This &amp; Future Occurrences
+          </button>
+        </div>
       </div>
 
       <!-- ===================== USER SELECTION OVERLAY ===================== -->
