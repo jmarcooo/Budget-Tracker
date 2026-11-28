@@ -63,6 +63,9 @@ function createInitialState() {
     activityFilter: 'all',
     activityMonth: 'all', // 'all' or 'YYYY-MM'
     activityVisibleCount: ACTIVITY_PAGE_SIZE,
+    bills: [],
+    billFilter: 'all', // 'all' | 'unpaid' | 'overdue' | 'paid' | 'shared'
+    activePayBillId: null,
     analyticsRange: 6,
     spendingScope: 'all', // 'all' | 'shared'
     currentPage: 'dashboard',
@@ -404,6 +407,60 @@ function toggleMoreDrawer() {
   }
 }
 
+function getTodayDateInputValue() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function toggleAddBillModal() {
+  if (isSheetOpen('add-bill-modal')) {
+    closeSheet('add-bill-modal', 'add-bill-modal-backdrop');
+  } else {
+    showFormError('add-bill-error', '');
+    const dueInput = document.getElementById('bill-due-input');
+    if (dueInput && !dueInput.value) dueInput.value = getTodayDateInputValue();
+    const memberSel = document.getElementById('bill-member-select');
+    if (memberSel && state.activeUser) memberSel.value = state.activeUser;
+    openSheet('add-bill-modal', 'add-bill-modal-backdrop');
+    setTimeout(() => document.getElementById('bill-name-input')?.focus(), 180);
+  }
+}
+
+function openPayBillModal(billId) {
+  const bill = state.bills.find((b) => b.id === billId);
+  if (!bill) return;
+  state.activePayBillId = billId;
+  showFormError('pay-bill-error', '');
+  syncAccountSelects();
+
+  const titleEl = document.getElementById('pay-bill-title');
+  if (titleEl) titleEl.textContent = `Pay ${bill.name}`;
+
+  const amountInput = document.getElementById('pay-bill-amount-input');
+  if (amountInput) amountInput.value = bill.amount.toFixed(2);
+
+  const memberSel = document.getElementById('pay-bill-member-select');
+  if (memberSel) {
+    memberSel.value = state.activeUser || bill.member || 'both';
+  }
+
+  const acctSel = document.getElementById('pay-bill-account-select');
+  if (acctSel && state.selectedAccountId !== 'all' && state.accounts.some((a) => a.id === state.selectedAccountId)) {
+    acctSel.value = state.selectedAccountId;
+  }
+
+  openSheet('pay-bill-modal', 'pay-bill-modal-backdrop');
+  setTimeout(() => amountInput?.focus(), 180);
+}
+
+function closePayBillModal() {
+  state.activePayBillId = null;
+  closeSheet('pay-bill-modal', 'pay-bill-modal-backdrop');
+}
+
 // ============================================================================
 // Account Management
 // ============================================================================
@@ -422,6 +479,7 @@ function syncAccountSelects() {
   const fromSel = document.getElementById('transfer-from-select');
   const toSel = document.getElementById('transfer-to-select');
   const goalAcctSel = document.getElementById('goal-deposit-account-select');
+  const payBillAcctSel = document.getElementById('pay-bill-account-select');
 
   if (state.accounts.length === 0) {
     if (trackSel) {
@@ -454,16 +512,17 @@ function syncAccountSelects() {
   if (fromSel) fromSel.innerHTML = transferOpts;
   if (toSel) toSel.innerHTML = transferOpts;
 
-  if (goalAcctSel) {
-    goalAcctSel.innerHTML =
-      '<option value="">External / Cash</option>' +
-      state.accounts
-        .map(
-          (a) =>
-            `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
-        )
-        .join('');
-  }
+  const optionalAccountOpts =
+    '<option value="">External / Cash</option>' +
+    state.accounts
+      .map(
+        (a) =>
+          `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
+      )
+      .join('');
+
+  if (goalAcctSel) goalAcctSel.innerHTML = optionalAccountOpts;
+  if (payBillAcctSel) payBillAcctSel.innerHTML = optionalAccountOpts;
 }
 
 function handleCreateAccount() {
@@ -1166,17 +1225,245 @@ function loadMoreActivity() {
 }
 
 // ============================================================================
+// Bills & Expenses Payment Tracker
+// ============================================================================
+
+function parseLocalDate(dateStr) {
+  if (!dateStr) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d);
+}
+
+function getStartOfToday() {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function isBillOverdue(bill) {
+  if (bill.paid) return false;
+  const due = parseLocalDate(bill.dueDate);
+  if (!due) return false;
+  return due < getStartOfToday();
+}
+
+function isBillDueSoon(bill) {
+  if (bill.paid || isBillOverdue(bill)) return false;
+  const due = parseLocalDate(bill.dueDate);
+  if (!due) return false;
+  const diffDays = Math.round((due - getStartOfToday()) / (1000 * 60 * 60 * 24));
+  return diffDays >= 0 && diffDays <= 3;
+}
+
+function formatDueDateLabel(dateStr) {
+  const due = parseLocalDate(dateStr);
+  if (!due) return 'No due date';
+  const today = getStartOfToday();
+  const diffDays = Math.round((due - today) / (1000 * 60 * 60 * 24));
+  const formatted = due.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  if (diffDays === 0) return `Due Today (${formatted})`;
+  if (diffDays === 1) return `Due Tomorrow (${formatted})`;
+  if (diffDays < 0) return `Overdue ${Math.abs(diffDays)}d • ${formatted}`;
+  return `Due ${formatted}`;
+}
+
+function handleCreateBill() {
+  const nameInput = document.getElementById('bill-name-input');
+  const amountInput = document.getElementById('bill-amount-input');
+  const dueInput = document.getElementById('bill-due-input');
+  const catSelect = document.getElementById('bill-category-select');
+  const freqSelect = document.getElementById('bill-frequency-select');
+  const respSelect = document.getElementById('bill-responsibility-select');
+  const memberSelect = document.getElementById('bill-member-select');
+  const noteInput = document.getElementById('bill-note-input');
+
+  const name = (nameInput?.value || '').trim();
+  const amount = parseFloat(amountInput?.value);
+  const dueDate = dueInput?.value || getTodayDateInputValue();
+  const category = catSelect?.value || 'bills';
+  const frequency = freqSelect?.value || 'monthly';
+  const responsibility = respSelect?.value || 'shared';
+  const member = memberSelect?.value || 'both';
+  const note = (noteInput?.value || '').trim();
+
+  if (!name) {
+    showFormError('add-bill-error', 'Please enter a bill or expense name.');
+    return;
+  }
+  if (Number.isNaN(amount) || amount <= 0) {
+    showFormError('add-bill-error', 'Please enter a valid amount greater than 0.');
+    return;
+  }
+
+  const catMeta = CATEGORY_META[category] || CATEGORY_META.bills;
+  const bill = {
+    id: generateId('bill'),
+    name,
+    amount,
+    dueDate,
+    category,
+    frequency,
+    responsibility,
+    member,
+    note,
+    paid: false,
+    paidAt: null,
+    paidAmount: null,
+    paidBy: null,
+    paidAccountName: null,
+    paidTxId: null,
+    createdAt: new Date(),
+  };
+
+  state.bills.unshift(bill);
+
+  addActivity({
+    kind: 'expense',
+    actor: getMemberLabel(state.activeUser || member),
+    messageHtml: `Scheduled ${responsibility} bill <span class="font-semibold">${escapeHtml(name)}</span> for <span class="font-bold text-slate-800">${formatCurrency(amount)}</span>.`,
+    meta: formatDueDateLabel(dueDate),
+    icon: catMeta.icon,
+    iconBg: catMeta.bg,
+    iconColor: catMeta.color,
+  });
+
+  if (nameInput) nameInput.value = '';
+  if (amountInput) amountInput.value = '';
+  if (dueInput) dueInput.value = getTodayDateInputValue();
+  if (noteInput) noteInput.value = '';
+  showFormError('add-bill-error', '');
+
+  closeSheet('add-bill-modal', 'add-bill-modal-backdrop');
+  renderCurrentPage();
+  showToast(`Bill "${name}" added`);
+}
+
+function handlePayBill() {
+  const bill = state.bills.find((b) => b.id === state.activePayBillId);
+  if (!bill) return;
+
+  const amountInput = document.getElementById('pay-bill-amount-input');
+  const acctSelect = document.getElementById('pay-bill-account-select');
+  const memberSelect = document.getElementById('pay-bill-member-select');
+
+  const amount = parseFloat(amountInput?.value);
+  const accountId = acctSelect?.value || '';
+  const member = memberSelect?.value || 'both';
+
+  if (Number.isNaN(amount) || amount <= 0) {
+    showFormError('pay-bill-error', 'Please enter a valid payment amount.');
+    return;
+  }
+
+  const catMeta = CATEGORY_META[bill.category] || CATEGORY_META.bills;
+  let accountName = 'External / Cash';
+  if (accountId) {
+    const acc = getAccountById(accountId);
+    if (acc) {
+      acc.balance -= amount;
+      accountName = acc.name;
+    }
+  }
+
+  // Record as an expense transaction so Dashboard, Analytics & Settlement stay in sync
+  const tx = {
+    id: generateId('tx'),
+    type: 'expense',
+    amount,
+    accountId: accountId || null,
+    accountName,
+    member,
+    responsibility: bill.responsibility,
+    frequency: bill.frequency,
+    category: bill.category,
+    categoryLabel: catMeta.label,
+    note: bill.name,
+    billId: bill.id,
+    settled: false,
+    date: new Date(),
+  };
+  state.transactions.unshift(tx);
+
+  bill.paid = true;
+  bill.paidAt = new Date();
+  bill.paidAmount = amount;
+  bill.paidBy = member;
+  bill.paidAccountName = accountName;
+  bill.paidTxId = tx.id;
+
+  const actor = getMemberLabel(member);
+  addActivity({
+    kind: 'expense',
+    txId: tx.id,
+    actor,
+    messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> paid bill <span class="font-semibold">${escapeHtml(bill.name)}</span> (<span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span>).`,
+    meta: accountName,
+    icon: 'check-circle-2',
+    iconBg: '#e0faee',
+    iconColor: '#006e49',
+  });
+
+  showFormError('pay-bill-error', '');
+  syncAccountSelects();
+  closePayBillModal();
+  renderCurrentPage();
+  showToast(`Paid ${bill.name} (${formatCurrency(amount)})`);
+}
+
+function undoBillPayment(billId) {
+  const bill = state.bills.find((b) => b.id === billId);
+  if (!bill || !bill.paid) return;
+
+  if (bill.paidTxId) {
+    const txIdx = state.transactions.findIndex((t) => t.id === bill.paidTxId);
+    if (txIdx !== -1) {
+      const tx = state.transactions[txIdx];
+      if (tx.accountId) {
+        const acc = getAccountById(tx.accountId);
+        if (acc) acc.balance += tx.amount;
+      }
+      state.transactions.splice(txIdx, 1);
+    }
+    state.activities = state.activities.filter((a) => a.txId !== bill.paidTxId);
+  }
+
+  bill.paid = false;
+  bill.paidAt = null;
+  bill.paidAmount = null;
+  bill.paidBy = null;
+  bill.paidAccountName = null;
+  bill.paidTxId = null;
+
+  syncAccountSelects();
+  renderCurrentPage();
+  showToast(`Marked "${bill.name}" as unpaid`);
+}
+
+function deleteBill(billId) {
+  const bill = state.bills.find((b) => b.id === billId);
+  if (!bill) return;
+  state.bills = state.bills.filter((b) => b.id !== billId);
+  renderCurrentPage();
+  showToast(`Deleted "${bill.name}"`);
+}
+
+function setBillFilter(filter) {
+  state.billFilter = filter;
+  renderBillsPage();
+}
+
+// ============================================================================
 // Analytics Controls
 // ============================================================================
 
 function toggleAnalyticsRange() {
   state.analyticsRange = state.analyticsRange === 6 ? 3 : 6;
-  renderAnalyticsPage();
+  renderAnalyticsWidgets();
 }
 
 function setSpendingScope(scope) {
   state.spendingScope = scope;
-  renderAnalyticsPage();
+  renderAnalyticsWidgets();
 }
 
 // ============================================================================
@@ -1205,7 +1492,7 @@ function renderCurrentPage() {
   if (state.currentPage === 'dashboard') renderDashboardPage();
   else if (state.currentPage === 'goals') renderGoalsPage();
   else if (state.currentPage === 'activity') renderActivityPage();
-  else if (state.currentPage === 'analytics') renderAnalyticsPage();
+  else if (state.currentPage === 'bills') renderBillsPage();
 }
 
 function renderDashboardPage() {
@@ -1380,6 +1667,7 @@ function renderDashboardPage() {
     }
   }
 
+  renderAnalyticsWidgets();
   refreshIcons();
 }
 
@@ -1715,7 +2003,7 @@ function renderActivityPage() {
   refreshIcons();
 }
 
-function renderAnalyticsPage() {
+function renderAnalyticsWidgets() {
   const burnEl = document.getElementById('analytics-burn-rate');
   const burnBadge = document.getElementById('analytics-burn-badge');
   const inflowEl = document.getElementById('analytics-total-inflow');
@@ -1972,6 +2260,164 @@ function renderAnalyticsPage() {
   refreshIcons();
 }
 
+function renderBillsPage() {
+  const unpaidTotalEl = document.getElementById('bills-unpaid-total');
+  const unpaidCountEl = document.getElementById('bills-unpaid-count');
+  const paidTotalEl = document.getElementById('bills-paid-total');
+  const paidCountEl = document.getElementById('bills-paid-count');
+  const progressSummaryEl = document.getElementById('bills-progress-summary');
+  const progressPctEl = document.getElementById('bills-progress-pct');
+  const progressBarEl = document.getElementById('bills-progress-bar');
+  const listEl = document.getElementById('bills-list');
+
+  if (!listEl) return;
+
+  const unpaidBills = state.bills.filter((b) => !b.paid);
+  const paidBills = state.bills.filter((b) => b.paid);
+  const overdueBills = state.bills.filter((b) => isBillOverdue(b));
+
+  const unpaidTotal = unpaidBills.reduce((sum, b) => sum + b.amount, 0);
+  const paidTotal = paidBills.reduce((sum, b) => sum + (b.paidAmount ?? b.amount), 0);
+  const totalCount = state.bills.length;
+  const pct = totalCount > 0 ? Math.round((paidBills.length / totalCount) * 100) : 0;
+
+  if (unpaidTotalEl) unpaidTotalEl.textContent = formatCurrency(unpaidTotal);
+  if (unpaidCountEl) {
+    unpaidCountEl.textContent =
+      overdueBills.length > 0
+        ? `${overdueBills.length} overdue`
+        : `${unpaidBills.length} due`;
+  }
+  if (paidTotalEl) paidTotalEl.textContent = formatCurrency(paidTotal);
+  if (paidCountEl) paidCountEl.textContent = `${paidBills.length} paid`;
+  if (progressSummaryEl) {
+    progressSummaryEl.textContent = `${paidBills.length} of ${totalCount} bill${totalCount === 1 ? '' : 's'} paid`;
+  }
+  if (progressPctEl) progressPctEl.textContent = `${pct}%`;
+  if (progressBarEl) progressBarEl.style.width = `${pct}%`;
+
+  // Update filter pills
+  document.querySelectorAll('.bill-filter-btn').forEach((btn) => {
+    const f = btn.dataset.filter;
+    if (f === 'all') btn.textContent = `All (${totalCount})`;
+    if (f === 'overdue') {
+      btn.textContent = overdueBills.length > 0 ? `Overdue (${overdueBills.length})` : 'Overdue';
+    }
+    const isActive = f === state.billFilter;
+    btn.className = isActive
+      ? 'bill-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm'
+      : 'bill-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold';
+  });
+
+  let filtered = state.bills.filter((b) => {
+    if (state.billFilter === 'unpaid') return !b.paid;
+    if (state.billFilter === 'overdue') return isBillOverdue(b);
+    if (state.billFilter === 'paid') return b.paid;
+    if (state.billFilter === 'shared') return b.responsibility === 'shared';
+    return true;
+  });
+
+  // Sort: unpaid first by earliest due date, then paid by most recently paid
+  filtered = [...filtered].sort((a, b) => {
+    if (a.paid !== b.paid) return a.paid ? 1 : -1;
+    if (!a.paid) return (a.dueDate || '').localeCompare(b.dueDate || '');
+    return new Date(b.paidAt || 0) - new Date(a.paidAt || 0);
+  });
+
+  if (filtered.length === 0) {
+    const isFilteredEmpty = state.bills.length > 0;
+    listEl.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
+        <div class="w-12 h-12 bg-[#fbe7e6] rounded-2xl flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="receipt" class="w-6 h-6 text-[#c93b32]"></i>
+        </div>
+        <h3 class="font-bold text-[15px] text-slate-800">${isFilteredEmpty ? 'No bills match this filter' : 'No bills or scheduled expenses yet'}</h3>
+        <p class="text-[12px] text-slate-500 mt-1 mb-4">${
+          isFilteredEmpty
+            ? 'Switch filter tabs or add a new bill to track.'
+            : 'Add rent, utilities, subscriptions, or upcoming expenses to track due dates and mark them paid.'
+        }</p>
+        <button type="button" onclick="toggleAddBillModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+          <i data-lucide="plus" class="w-4 h-4"></i> ${isFilteredEmpty ? 'Add Bill' : 'Add First Bill'}
+        </button>
+      </div>
+    `;
+    refreshIcons();
+    return;
+  }
+
+  listEl.innerHTML = filtered
+    .map((bill) => {
+      const catMeta = CATEGORY_META[bill.category] || CATEGORY_META.bills;
+      const overdue = isBillOverdue(bill);
+      const dueSoon = isBillDueSoon(bill);
+      const freqLabel = bill.frequency === 'oneoff' ? 'One-time' : bill.frequency === 'weekly' ? 'Weekly' : 'Monthly';
+      const scopeLabel = bill.responsibility === 'shared' ? 'Shared' : 'Personal';
+
+      let statusBadge = `<span class="bg-[#eaf1fb] text-[#1c3f60] text-[10px] font-bold px-2.5 py-0.5 rounded-full">Upcoming</span>`;
+      if (bill.paid) {
+        statusBadge = `<span class="bg-[#e0faee] text-[#006e49] text-[10px] font-bold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1"><i data-lucide="check" class="w-3 h-3"></i> Paid</span>`;
+      } else if (overdue) {
+        statusBadge = `<span class="bg-[#fbe7e6] text-[#c93b32] text-[10px] font-bold px-2.5 py-0.5 rounded-full">Overdue</span>`;
+      } else if (dueSoon) {
+        statusBadge = `<span class="bg-[#fff3cd] text-[#b97a00] text-[10px] font-bold px-2.5 py-0.5 rounded-full">Due Soon</span>`;
+      }
+
+      const cardBorder = overdue ? 'border-[#f5c2bf]' : bill.paid ? 'border-[#d3f2e3] bg-[#fafdfb]' : 'border-slate-100';
+
+      const subline = bill.paid
+        ? `Paid by ${escapeHtml(getMemberLabel(bill.paidBy))} • ${escapeHtml(bill.paidAccountName || 'External')}`
+        : `${formatDueDateLabel(bill.dueDate)}`;
+
+      const actionBtn = bill.paid
+        ? `<button type="button" onclick="undoBillPayment('${escapeHtml(bill.id)}')" class="bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold px-3 py-1.5 rounded-xl flex items-center gap-1 transition-colors">
+             <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Undo Paid
+           </button>`
+        : `<button type="button" onclick="openPayBillModal('${escapeHtml(bill.id)}')" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[11px] font-bold px-3.5 py-1.5 rounded-xl flex items-center gap-1 shadow-sm transition-colors">
+             <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Mark as Paid
+           </button>`;
+
+      return `
+        <div class="bill-card bg-white rounded-2xl p-4 shadow-sm border ${cardBorder}">
+          <div class="flex justify-between items-start gap-2">
+            <div class="flex items-start gap-3 min-w-0">
+              <div class="w-11 h-11 rounded-[16px] flex items-center justify-center shrink-0 mt-0.5" style="background:${catMeta.bg}">
+                <i data-lucide="${catMeta.icon}" class="w-5 h-5" style="color:${catMeta.color}"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <h4 class="font-bold text-[15px] ${bill.paid ? 'text-slate-500 line-through' : 'text-slate-800'} truncate">${escapeHtml(bill.name)}</h4>
+                </div>
+                <p class="text-[11px] ${overdue ? 'text-[#c93b32] font-bold' : 'text-slate-500 font-medium'} mt-0.5">${escapeHtml(subline)}</p>
+                ${bill.note ? `<p class="text-[11px] text-slate-400 mt-0.5 truncate">${escapeHtml(bill.note)}</p>` : ''}
+              </div>
+            </div>
+            <div class="text-right shrink-0 flex flex-col items-end gap-1">
+              <p class="font-bold text-[15px] ${bill.paid ? 'text-[#00895c]' : 'text-slate-800'}">${formatCurrency(bill.paid ? (bill.paidAmount ?? bill.amount) : bill.amount)}</p>
+              ${statusBadge}
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 mt-3.5 pt-3 border-t border-slate-100">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="bg-slate-100 text-slate-600 text-[10px] font-semibold px-2 py-0.5 rounded-md">${freqLabel}</span>
+              <span class="bg-[#eef3fb] text-[#294c6f] text-[10px] font-semibold px-2 py-0.5 rounded-md">${scopeLabel}</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" title="Delete bill" onclick="deleteBill('${escapeHtml(bill.id)}')" class="w-8 h-8 rounded-xl hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center transition-colors">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+              ${actionBtn}
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  refreshIcons();
+}
+
 // ============================================================================
 // Page Navigation & Loading
 // ============================================================================
@@ -1980,7 +2426,7 @@ const PAGE_TITLES = {
   dashboard: 'Dashboard',
   goals: 'Goals',
   activity: 'Activity',
-  analytics: 'Analytics',
+  bills: 'Bills & Expenses',
 };
 
 function navigateTo(pageName) {

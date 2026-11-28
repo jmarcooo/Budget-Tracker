@@ -93,4 +93,105 @@
       </div>
     </div>
   </div>
+
+  <!-- ===================== ANALYTICS SECTION ===================== -->
+  <div class="pt-2 space-y-4">
+    <div class="flex items-center justify-between px-0.5">
+      <h3 class="font-bold text-[15px] text-slate-800">Analytics Overview</h3>
+      <span class="text-[11px] font-semibold text-slate-400">Live Insights</span>
+    </div>
+
+    <!-- High Level Summary -->
+    <div class="grid grid-cols-2 gap-3">
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex flex-col justify-between h-32 relative overflow-hidden">
+        <div class="flex justify-between items-start mb-2 relative z-10">
+          <div class="w-10 h-10 bg-[#fbe7e6] rounded-[14px] flex items-center justify-center">
+            <i data-lucide="flame" class="w-5 h-5 text-[#c93b32]"></i>
+          </div>
+          <span id="analytics-burn-badge" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[10px] font-bold px-2 py-0.5 rounded-full">0%</span>
+        </div>
+        <div class="relative z-10">
+          <p class="text-[12px] font-semibold text-slate-500 mb-0.5">Monthly Burn Rate</p>
+          <p id="analytics-burn-rate" class="font-bold text-[18px] text-slate-800 truncate">₱0.00</p>
+        </div>
+      </div>
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex flex-col justify-between h-32 relative overflow-hidden">
+        <div class="flex justify-between items-start mb-2 relative z-10">
+          <div class="w-10 h-10 bg-[#e0faee] rounded-[14px] flex items-center justify-center">
+            <i data-lucide="arrow-down-left" class="w-5 h-5 text-[#006e49]"></i>
+          </div>
+        </div>
+        <div class="relative z-10 mt-1">
+          <p class="text-[12px] font-semibold text-slate-500 mb-0.5">Total Inflow (Joint)</p>
+          <p id="analytics-total-inflow" class="font-bold text-[18px] text-slate-800 truncate">₱0.00</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Savings Growth Chart -->
+    <div class="bg-[#1e2e38] rounded-2xl p-5 shadow-sm text-white relative overflow-hidden">
+      <div class="flex justify-between items-start mb-6 relative z-10">
+        <div>
+          <h3 class="font-bold text-[18px]">Savings Growth</h3>
+          <p id="analytics-range-subtitle" class="text-[#3edfa4] text-[12px] font-bold mt-0.5">Last 6 Months</p>
+        </div>
+        <button type="button" id="analytics-range-btn" onclick="toggleAnalyticsRange()" class="bg-slate-700/50 hover:bg-slate-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-full flex items-center gap-1 transition-colors">
+          <span id="analytics-range-label">6 Months</span> <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+
+      <!-- CSS Bar Chart -->
+      <div id="analytics-bars-container" class="h-40 flex items-end justify-between gap-2 mt-4 relative z-10">
+        <!-- Rendered dynamically -->
+      </div>
+      <p id="analytics-bars-empty-note" class="text-center text-[11px] text-slate-400 mt-3">Log income or expenses to visualize net savings.</p>
+    </div>
+
+    <!-- Spending Breakdown -->
+    <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+      <div class="flex justify-between items-center mb-4">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 bg-[#fbe7e6] rounded-lg flex items-center justify-center">
+            <i data-lucide="pie-chart" class="w-4 h-4 text-[#c93b32]"></i>
+          </div>
+          <h3 id="analytics-spending-title" class="font-bold text-[16px] text-slate-800">Spending Breakdown</h3>
+        </div>
+        <div class="flex bg-slate-100 rounded-full p-0.5 text-[10px] font-bold">
+          <button type="button" id="spending-tab-all" onclick="setSpendingScope('all')" class="px-2.5 py-1 rounded-full bg-white text-slate-800 shadow-sm">All</button>
+          <button type="button" id="spending-tab-shared" onclick="setSpendingScope('shared')" class="px-2.5 py-1 rounded-full text-slate-500">Shared</button>
+        </div>
+      </div>
+
+      <!-- Dynamic Donut Chart -->
+      <div class="flex justify-center mb-6 mt-2 relative">
+        <div id="analytics-donut-ring" class="w-32 h-32 rounded-full flex items-center justify-center transition-all duration-300" style="background: conic-gradient(#e2e8f0 0% 100%);">
+          <div class="w-[100px] h-[100px] bg-white rounded-full flex items-center justify-center flex-col px-2 text-center">
+            <span class="text-[10px] font-semibold text-slate-400">Total</span>
+            <span id="analytics-donut-total" class="text-[14px] font-bold text-slate-800 truncate max-w-full">₱0</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="analytics-spending-list" class="space-y-4">
+        <p class="text-center text-[12px] text-slate-400 py-2">No expenses logged yet.</p>
+      </div>
+    </div>
+
+    <!-- Household Income Breakdown -->
+    <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+      <div class="flex justify-between items-center mb-4">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 bg-[#e0faee] rounded-lg flex items-center justify-center">
+            <i data-lucide="briefcase" class="w-4 h-4 text-[#006e49]"></i>
+          </div>
+          <h3 class="font-bold text-[16px] text-slate-800">Household Income</h3>
+        </div>
+        <span id="analytics-income-month" class="text-[11px] font-semibold text-slate-500"></span>
+      </div>
+
+      <div id="analytics-income-list" class="space-y-4">
+        <p class="text-center text-[12px] text-slate-400 py-2">No income recorded yet.</p>
+      </div>
+    </div>
+  </div>
 </div>

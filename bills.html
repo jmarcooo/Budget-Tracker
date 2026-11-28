@@ -1,0 +1,77 @@
+<div class="px-4 py-4 space-y-4 mx-auto w-full pb-24 scrollbar-hide">
+
+  <!-- Bills Summary Cards -->
+  <div class="grid grid-cols-2 gap-3">
+    <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex flex-col justify-between h-28">
+      <div class="flex justify-between items-start">
+        <div class="w-9 h-9 bg-[#fbe7e6] rounded-[12px] flex items-center justify-center">
+          <i data-lucide="calendar-clock" class="w-4 h-4 text-[#c93b32]"></i>
+        </div>
+        <span id="bills-unpaid-count" class="bg-[#fbe7e6] text-[#c93b32] text-[10px] font-bold px-2 py-0.5 rounded-full">0 due</span>
+      </div>
+      <div>
+        <p class="text-[11px] font-semibold text-slate-500">Unpaid Bills</p>
+        <p id="bills-unpaid-total" class="font-bold text-[18px] text-slate-800 truncate">₱0.00</p>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex flex-col justify-between h-28">
+      <div class="flex justify-between items-start">
+        <div class="w-9 h-9 bg-[#e0faee] rounded-[12px] flex items-center justify-center">
+          <i data-lucide="check-circle-2" class="w-4 h-4 text-[#006e49]"></i>
+        </div>
+        <span id="bills-paid-count" class="bg-[#e0faee] text-[#006e49] text-[10px] font-bold px-2 py-0.5 rounded-full">0 paid</span>
+      </div>
+      <div>
+        <p class="text-[11px] font-semibold text-slate-500">Paid Total</p>
+        <p id="bills-paid-total" class="font-bold text-[18px] text-slate-800 truncate">₱0.00</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Payment Progress Bar Card -->
+  <div class="bg-[#1e2e38] rounded-2xl p-4 text-white shadow-sm">
+    <div class="flex justify-between items-center mb-2">
+      <div>
+        <p class="text-[#3edfa4] text-[10px] font-bold uppercase tracking-widest">Payment Progress</p>
+        <p id="bills-progress-summary" class="text-[13px] font-bold text-white mt-0.5">0 of 0 bills paid</p>
+      </div>
+      <span id="bills-progress-pct" class="text-[14px] font-bold text-[#3edfa4]">0%</span>
+    </div>
+    <div class="w-full bg-slate-700/60 rounded-full h-2">
+      <div id="bills-progress-bar" class="bg-[#3edfa4] h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+    </div>
+  </div>
+
+  <!-- Header & Add Bill Action -->
+  <div class="flex items-center justify-between pt-1">
+    <h2 class="text-[15px] font-bold text-slate-800">Bills &amp; Expenses</h2>
+    <button type="button" onclick="toggleAddBillModal()" class="bg-[#00895c] hover:bg-[#007a52] text-white px-3.5 py-2 rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-sm transition-colors">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Bill
+    </button>
+  </div>
+
+  <!-- Filter Pills -->
+  <div id="bills-filter-tabs" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+    <button type="button" data-filter="all" onclick="setBillFilter('all')" class="bill-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm">All (0)</button>
+    <button type="button" data-filter="unpaid" onclick="setBillFilter('unpaid')" class="bill-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Unpaid</button>
+    <button type="button" data-filter="overdue" onclick="setBillFilter('overdue')" class="bill-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Overdue</button>
+    <button type="button" data-filter="paid" onclick="setBillFilter('paid')" class="bill-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Paid</button>
+    <button type="button" data-filter="shared" onclick="setBillFilter('shared')" class="bill-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Shared</button>
+  </div>
+
+  <!-- Bills List Container -->
+  <div id="bills-list" class="space-y-3">
+    <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
+      <div class="w-12 h-12 bg-[#fbe7e6] rounded-2xl flex items-center justify-center mx-auto mb-3">
+        <i data-lucide="receipt" class="w-6 h-6 text-[#c93b32]"></i>
+      </div>
+      <h3 class="font-bold text-[15px] text-slate-800">No bills or scheduled expenses yet</h3>
+      <p class="text-[12px] text-slate-500 mt-1 mb-4">Add rent, utilities, subscriptions, or upcoming expenses to track due dates and mark them paid.</p>
+      <button type="button" onclick="toggleAddBillModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+        <i data-lucide="plus" class="w-4 h-4"></i> Add First Bill
+      </button>
+    </div>
+  </div>
+
+</div>
