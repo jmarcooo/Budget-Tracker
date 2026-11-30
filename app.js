@@ -3180,6 +3180,83 @@ async function loadPage(pageName, title, element) {
 }
 
 // ============================================================================
+// PWA Installation & Service Worker
+// ============================================================================
+
+let deferredInstallPrompt = null;
+
+function isRunningStandalone() {
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function syncInstallAppUi() {
+  const titleEl = document.getElementById('install-app-title');
+  const subtitleEl = document.getElementById('install-app-subtitle');
+  if (!titleEl || !subtitleEl) return;
+
+  if (isRunningStandalone()) {
+    titleEl.textContent = 'Vault App Installed';
+    subtitleEl.textContent = 'Running in standalone app mode';
+  } else if (deferredInstallPrompt) {
+    titleEl.textContent = 'Install Vault App';
+    subtitleEl.textContent = 'Tap to download & install on your device';
+  } else {
+    titleEl.textContent = 'Install Vault App';
+    subtitleEl.textContent = 'Add to your home screen for quick app access';
+  }
+}
+
+async function triggerInstallApp() {
+  closeSheet('more-drawer', 'more-drawer-backdrop');
+
+  if (isRunningStandalone()) {
+    showToast('Vault is already installed!');
+    return;
+  }
+
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    syncInstallAppUi();
+    if (choice && choice.outcome === 'accepted') {
+      showToast('Installing Vault...');
+    }
+    return;
+  }
+
+  openSheet('install-help-modal', 'install-help-backdrop');
+  refreshIcons();
+}
+
+function closeInstallHelpModal() {
+  closeSheet('install-help-modal', 'install-help-backdrop');
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  syncInstallAppUi();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  syncInstallAppUi();
+  showToast('Vault app installed!');
+});
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
+    navigator.serviceWorker.register('./sw.js').catch((err) => {
+      console.warn('Service worker registration skipped:', err);
+    });
+  }
+}
+
+// ============================================================================
 // Boot
 // ============================================================================
 
@@ -3192,7 +3269,22 @@ window.addEventListener('DOMContentLoaded', () => {
   setTrackType('expense');
   syncAccountSelects();
   renderSavingsDrawer();
+  syncInstallAppUi();
+  registerServiceWorker();
   openUserPicker(false);
-  const defaultNav = document.querySelector('.active-nav');
-  loadPage('dashboard', 'Dashboard', defaultNav);
+
+  const hashPage = (window.location.hash || '').replace('#', '').toLowerCase();
+  if (hashPage && PAGE_TITLES[hashPage]) {
+    navigateTo(hashPage);
+  } else {
+    const defaultNav = document.querySelector('.active-nav');
+    loadPage('dashboard', 'Dashboard', defaultNav);
+  }
+});
+
+window.addEventListener('hashchange', () => {
+  const hashPage = (window.location.hash || '').replace('#', '').toLowerCase();
+  if (hashPage && PAGE_TITLES[hashPage] && state.currentPage !== hashPage) {
+    navigateTo(hashPage);
+  }
 });

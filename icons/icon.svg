@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <clipPath id="roundedClip">
+      <rect width="512" height="512" rx="112" />
+    </clipPath>
+    <linearGradient id="vaultBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#009e6b" />
+      <stop offset="100%" stop-color="#006e49" />
+    </linearGradient>
+    <linearGradient id="shieldGlow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#d8fff0" />
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#roundedClip)">
+    <rect width="512" height="512" fill="url(#vaultBg)" />
+    <circle cx="410" cy="96" r="140" fill="#3edfa4" opacity="0.14" />
+    <circle cx="90" cy="430" r="120" fill="#004d33" opacity="0.22" />
+    <g transform="translate(96, 88) scale(13.3333)" fill="none" stroke="url(#shieldGlow)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" fill="#ffffff" fill-opacity="0.14" />
+      <path d="M9 12l2 2 4-4" stroke="#ffffff" stroke-width="2.5" />
+    </g>
+  </g>
+</svg>
