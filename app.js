@@ -3295,9 +3295,79 @@ window.addEventListener('appinstalled', () => {
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.protocol === 'http:')) {
-    navigator.serviceWorker.register('./sw.js').catch((err) => {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch((err) => {
       console.warn('Service worker registration skipped:', err);
     });
+  }
+}
+
+// ============================================================================
+// Hidden 3-Tap Force Refresh (PWA Cache & Service Worker Reset)
+// ============================================================================
+
+let vaultBrandTapCount = 0;
+let vaultBrandTapTimer = null;
+
+function handleVaultBrandTap() {
+  vaultBrandTapCount += 1;
+  clearTimeout(vaultBrandTapTimer);
+
+  if (vaultBrandTapCount >= 3) {
+    vaultBrandTapCount = 0;
+    openForceRefreshModal();
+    return;
+  }
+
+  if (vaultBrandTapCount === 1 && state.currentPage !== 'dashboard') {
+    navigateTo('dashboard');
+  }
+
+  vaultBrandTapTimer = setTimeout(() => {
+    vaultBrandTapCount = 0;
+  }, 750);
+}
+
+function openForceRefreshModal() {
+  const btn = document.getElementById('force-refresh-action-btn');
+  if (btn) {
+    btn.disabled = false;
+    btn.innerHTML = `<i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Force Refresh App</span>`;
+  }
+  openSheet('force-refresh-modal', 'force-refresh-backdrop');
+  refreshIcons();
+}
+
+function closeForceRefreshModal() {
+  closeSheet('force-refresh-modal', 'force-refresh-backdrop');
+}
+
+async function forceRefreshApp() {
+  const btn = document.getElementById('force-refresh-action-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>Updating &amp; Refreshing...</span>`;
+    refreshIcons();
+  }
+
+  try {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((key) => caches.delete(key)));
+    }
+    if ('serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((reg) => reg.unregister()));
+    }
+  } catch (err) {
+    console.warn('Force refresh cache cleanup warning:', err);
+  }
+
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('_refresh', String(Date.now()));
+    window.location.replace(url.toString());
+  } catch {
+    window.location.reload();
   }
 }
 
@@ -3309,6 +3379,19 @@ window.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.translate-y-full').forEach((el) => {
     el.classList.add('invisible', 'pointer-events-none');
   });
+
+  let wasForceRefreshed = false;
+  try {
+    const currentUrl = new URL(window.location.href);
+    if (currentUrl.searchParams.has('_refresh')) {
+      wasForceRefreshed = true;
+      currentUrl.searchParams.delete('_refresh');
+      window.history.replaceState({}, '', currentUrl.toString());
+    }
+  } catch {
+    // Ignore URL rewrite errors
+  }
+
   refreshIcons();
   renderHeaderUser();
   setTrackType('expense');
@@ -3326,6 +3409,10 @@ window.addEventListener('DOMContentLoaded', () => {
   } else {
     const defaultNav = document.querySelector('.active-nav');
     loadPage('dashboard', 'Dashboard', defaultNav);
+  }
+
+  if (wasForceRefreshed) {
+    showToast('Vault refreshed to latest version');
   }
 });
 

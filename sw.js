@@ -1,7 +1,7 @@
 // Vault PWA Service Worker — caches app shell assets for installability.
 // User financial data remains strictly in memory and is never persisted.
 
-const CACHE_NAME = 'vault-app-shell-v3';
+const CACHE_NAME = 'vault-app-shell-v4';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
@@ -43,11 +43,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first so code updates are picked up immediately, falling back to cache offline
+  // Network-first with HTTP revalidation so PWA updates are picked up immediately
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((response) => {
-        if (response && response.status === 200 && response.type === 'basic') {
+        if (response && response.status === 200 && response.type === 'basic' && !url.searchParams.has('_refresh')) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
         }

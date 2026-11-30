@@ -61,7 +61,7 @@
 
       <!-- Header -->
       <header class="header-safe-top flex items-center justify-between px-4 pb-3.5 bg-white sticky top-0 z-40 shadow-sm shrink-0">
-        <div class="flex items-center gap-2 cursor-pointer" onclick="navigateTo('dashboard')">
+        <div id="header-vault-brand" class="flex items-center gap-2 cursor-pointer select-none" onclick="handleVaultBrandTap()">
           <div class="w-8 h-8 bg-[#00895c] rounded-lg flex items-center justify-center text-white font-bold">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
@@ -1093,6 +1093,40 @@
 
           <button type="button" onclick="closeInstallHelpModal()" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md transition-colors">
             Got It
+          </button>
+        </div>
+      </div>
+
+      <!-- ===================== FORCE REFRESH PWA MODAL ===================== -->
+      <div id="force-refresh-backdrop" class="absolute inset-0 bg-slate-900/40 z-[95] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeForceRefreshModal()"></div>
+
+      <div id="force-refresh-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[100] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 bg-[#e0faee] rounded-xl flex items-center justify-center text-[#006e49]">
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+            </div>
+            <h2 class="text-[15px] font-bold text-slate-800">Update &amp; Force Refresh</h2>
+          </div>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="closeForceRefreshModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <div class="px-6 pt-2 pb-7 pb-safe space-y-3.5 overflow-y-auto">
+          <p class="text-[12px] text-slate-500 leading-relaxed">
+            Clears cached PWA app files, refreshes the service worker, and reloads the latest version of Vault. Your remembered user profile stays saved on this device.
+          </p>
+
+          <button type="button" id="force-refresh-action-btn" onclick="forceRefreshApp()" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3.5 text-[13px] rounded-xl shadow-md flex items-center justify-center gap-2 transition-colors">
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+            <span>Force Refresh App</span>
+          </button>
+
+          <button type="button" onclick="closeForceRefreshModal()" class="w-full text-slate-500 hover:text-slate-700 font-semibold py-2 text-[12px] rounded-xl transition-colors">
+            Cancel
           </button>
         </div>
       </div>
