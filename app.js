@@ -1,13 +1,51 @@
 // ============================================================================
-// Vault — Budget Tracker (In-Memory Only, Blank State on Every Page Refresh)
+// Vault — Budget Tracker (In-Memory Financial Data, Local User Preference)
 // ============================================================================
-// NOTE: Intentionally does NOT use localStorage, sessionStorage, cookies, or
-// IndexedDB. All data lives strictly in memory and resets on browser refresh.
+// NOTE: Financial data lives strictly in memory and resets on browser refresh.
+// Only the active user profile selection ('marco' | 'chai') is remembered
+// locally on the device so the user doesn't have to re-select every visit.
 
-const AVATARS = {
-  marco: 'https://i.pravatar.cc/100?img=11',
-  chai: 'https://i.pravatar.cc/100?img=47',
+const SELECTED_USER_STORAGE_KEY = 'vault_selected_user';
+
+const MEMBER_PROFILES = {
+  marco: {
+    name: 'Marco',
+    initial: 'M',
+    bgClass: 'bg-gradient-to-br from-[#4a5a7b] to-[#294c6f] text-white',
+  },
+  chai: {
+    name: 'Chai',
+    initial: 'C',
+    bgClass: 'bg-gradient-to-br from-[#00895c] to-[#006e49] text-white',
+  },
 };
+
+function renderMemberAvatar(memberId, classes = 'w-8 h-8 rounded-full text-[13px]') {
+  const profile = MEMBER_PROFILES[memberId];
+  if (!profile) {
+    return `<span class="${classes} bg-slate-200 text-slate-600 font-bold inline-flex items-center justify-center shrink-0 select-none">?</span>`;
+  }
+  return `<span aria-label="${profile.name}" class="${classes} ${profile.bgClass} font-bold inline-flex items-center justify-center shrink-0 select-none">${profile.initial}</span>`;
+}
+
+function loadSavedUser() {
+  try {
+    const saved = window.localStorage.getItem(SELECTED_USER_STORAGE_KEY);
+    return saved === 'marco' || saved === 'chai' ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSelectedUser(userId) {
+  try {
+    if (userId === 'marco' || userId === 'chai') {
+      window.localStorage.setItem(SELECTED_USER_STORAGE_KEY, userId);
+    }
+  } catch {
+    // Ignore storage failures (e.g., restricted private browsing)
+  }
+}
 
 const CATEGORY_META = {
   // Income
@@ -58,10 +96,10 @@ const BILL_FREQUENCY_META = {
 
 const ACTIVITY_PAGE_SIZE = 10;
 
-// Pure in-memory state factory (blank on load / refresh)
+// Pure in-memory state factory (blank on load / refresh; activeUser hydrated from device)
 function createInitialState() {
   return {
-    activeUser: null, // 'marco' | 'chai' | null
+    activeUser: loadSavedUser(), // 'marco' | 'chai' | null
     accounts: [],
     selectedAccountId: 'all',
     accountFilter: 'all',
@@ -145,6 +183,7 @@ function selectActiveUser(userId) {
   const wasSelected = Boolean(state.activeUser);
   const changed = state.activeUser !== userId;
   state.activeUser = userId;
+  saveSelectedUser(userId);
   renderHeaderUser();
   closeUserPicker();
   if (changed) {
@@ -162,9 +201,11 @@ function renderHeaderUser() {
     btn.innerHTML = `<i data-lucide="user" class="w-4 h-4 text-slate-500"></i>`;
   } else {
     const label = getMemberLabel(state.activeUser);
-    const avatar = AVATARS[state.activeUser];
     btn.title = `Signed in as ${label} (click to switch)`;
-    btn.innerHTML = `<img src="${avatar}" alt="${label}" class="w-8 h-8 rounded-full object-cover border-2 border-[#006e49] shadow-sm" />`;
+    btn.innerHTML = renderMemberAvatar(
+      state.activeUser,
+      'w-8 h-8 rounded-full text-[13px] border-2 border-white shadow-sm ring-1 ring-[#006e49]/30'
+    );
   }
   refreshIcons();
 }
@@ -935,9 +976,9 @@ function renderSavingsDrawer() {
         </div>
       `;
       if (acc.owner === 'marco') {
-        iconHtml = `<img src="${AVATARS.marco}" alt="Marco" class="w-10 h-10 rounded-[14px] object-cover shrink-0" />`;
+        iconHtml = renderMemberAvatar('marco', 'w-10 h-10 rounded-[14px] text-[15px] shadow-sm');
       } else if (acc.owner === 'chai') {
-        iconHtml = `<img src="${AVATARS.chai}" alt="Chai" class="w-10 h-10 rounded-[14px] object-cover shrink-0" />`;
+        iconHtml = renderMemberAvatar('chai', 'w-10 h-10 rounded-[14px] text-[15px] shadow-sm');
       }
       const ownerLabel = acc.owner === 'joint' ? 'Joint' : acc.owner === 'marco' ? 'Marco' : 'Chai';
       return `
@@ -1968,7 +2009,9 @@ function setSpendingScope(scope) {
 
 function resetSessionData() {
   const currentPage = state.currentPage;
+  const previousUser = state.activeUser;
   state = createInitialState();
+  state.activeUser = loadSavedUser() || previousUser;
   state.currentPage = currentPage;
   setTrackType('expense');
   syncAccountSelects();
@@ -1976,7 +2019,9 @@ function resetSessionData() {
   renderSavingsDrawer();
   closeSheet('more-drawer', 'more-drawer-backdrop');
   renderCurrentPage();
-  openUserPicker(false);
+  if (!state.activeUser) {
+    openUserPicker(false);
+  }
   showToast('Session data cleared');
 }
 
@@ -2059,8 +2104,8 @@ function renderDashboardPage() {
         <div class="flex justify-between items-center z-10 relative pt-2">
           <div class="flex items-center gap-3">
             <div class="flex -space-x-3">
-              <img src="${AVATARS.marco}" alt="Marco" class="w-10 h-10 rounded-full border-2 border-white shadow-sm relative z-10" />
-              <img src="${AVATARS.chai}" alt="Chai" class="w-10 h-10 rounded-full border-2 border-[#d1ddf8] shadow-sm relative z-0" />
+              ${renderMemberAvatar('marco', 'w-10 h-10 rounded-full text-[14px] border-2 border-white shadow-sm relative z-10')}
+              ${renderMemberAvatar('chai', 'w-10 h-10 rounded-full text-[14px] border-2 border-[#d1ddf8] shadow-sm relative z-0')}
             </div>
             <div>
               <h4 class="font-bold text-[14px] text-[#1c3f60]">All Settled Up</h4>
@@ -2082,8 +2127,8 @@ function renderDashboardPage() {
         <div class="flex justify-between items-center z-10 relative pt-2">
           <div class="flex items-center gap-3 min-w-0 pr-2">
             <div class="flex -space-x-3 shrink-0">
-              <img src="${AVATARS.marco}" alt="Marco" class="w-10 h-10 rounded-full border-2 border-white shadow-sm relative z-10" />
-              <img src="${AVATARS.chai}" alt="Chai" class="w-10 h-10 rounded-full border-2 border-[#d1ddf8] shadow-sm relative z-0" />
+              ${renderMemberAvatar('marco', 'w-10 h-10 rounded-full text-[14px] border-2 border-white shadow-sm relative z-10')}
+              ${renderMemberAvatar('chai', 'w-10 h-10 rounded-full text-[14px] border-2 border-[#d1ddf8] shadow-sm relative z-0')}
             </div>
             <div class="min-w-0">
               <h4 class="font-bold text-[14px] text-[#1c3f60]">${headline}</h4>
@@ -2273,8 +2318,8 @@ function renderGoalsPage() {
 
               <div class="flex justify-between items-center pt-2 border-t border-slate-100">
                 <div class="flex -space-x-2">
-                  <img src="${AVATARS.marco}" alt="Marco" class="w-7 h-7 rounded-full border-2 border-white" />
-                  <img src="${AVATARS.chai}" alt="Chai" class="w-7 h-7 rounded-full border-2 border-white" />
+                  ${renderMemberAvatar('marco', 'w-7 h-7 rounded-full text-[11px] border-2 border-white shadow-sm relative z-10')}
+                  ${renderMemberAvatar('chai', 'w-7 h-7 rounded-full text-[11px] border-2 border-white shadow-sm relative z-0')}
                 </div>
                 <button type="button" onclick="openGoalDepositModal('${escapeHtml(g.id)}')" class="bg-[#f0f4fb] hover:bg-[#dfe8f7] text-[#4a5a7b] font-bold text-[12px] px-3.5 py-1.5 rounded-lg flex items-center gap-1 shadow-sm transition-colors">
                   <i data-lucide="plus" class="w-3.5 h-3.5"></i> Split Deposit
@@ -2456,9 +2501,9 @@ function renderActivityPage() {
             </div>
           `;
           if (item.actor === 'Marco') {
-            avatarHtml = `<img src="${AVATARS.marco}" alt="Marco" class="w-9 h-9 rounded-full object-cover shadow-sm" />`;
+            avatarHtml = renderMemberAvatar('marco', 'w-9 h-9 rounded-full text-[13px] shadow-sm');
           } else if (item.actor === 'Chai') {
-            avatarHtml = `<img src="${AVATARS.chai}" alt="Chai" class="w-9 h-9 rounded-full object-cover shadow-sm" />`;
+            avatarHtml = renderMemberAvatar('chai', 'w-9 h-9 rounded-full text-[13px] shadow-sm');
           } else if (item.actor === 'System') {
             avatarHtml = `
               <div class="w-9 h-9 bg-slate-100 rounded-full flex items-center justify-center shadow-sm">
@@ -2692,8 +2737,8 @@ function renderAnalyticsWidgets() {
   // Household Income Breakdown
   if (incomeList) {
     const members = {
-      marco: { name: 'Marco', avatar: AVATARS.marco, salary_primary: 0, salary_side: 0, other_income: 0, primaryColor: '#4a5a7b', sideColor: '#7c8eb5', otherColor: '#a6bff3' },
-      chai: { name: 'Chai', avatar: AVATARS.chai, salary_primary: 0, salary_side: 0, other_income: 0, primaryColor: '#00895c', sideColor: '#3edfa4', otherColor: '#9beed0' },
+      marco: { id: 'marco', name: 'Marco', salary_primary: 0, salary_side: 0, other_income: 0, primaryColor: '#4a5a7b', sideColor: '#7c8eb5', otherColor: '#a6bff3' },
+      chai: { id: 'chai', name: 'Chai', salary_primary: 0, salary_side: 0, other_income: 0, primaryColor: '#00895c', sideColor: '#3edfa4', otherColor: '#9beed0' },
     };
 
     for (const tx of incomes) {
@@ -2719,7 +2764,7 @@ function renderAnalyticsWidgets() {
 
         return `
           <div class="flex items-center gap-3">
-            <img src="${m.avatar}" alt="${m.name}" class="w-8 h-8 rounded-full border-2 border-slate-100 shrink-0" />
+            ${renderMemberAvatar(m.id, 'w-8 h-8 rounded-full text-[12px] border-2 border-slate-100 shadow-sm')}
             <div class="flex-1 min-w-0">
               <div class="flex justify-between items-center mb-1.5">
                 <span class="text-[13px] font-bold text-slate-800">${m.name}</span>
@@ -3028,9 +3073,9 @@ function renderAccountsPage() {
         </div>
       `;
       if (acc.owner === 'marco') {
-        avatarHtml = `<img src="${AVATARS.marco}" alt="Marco" class="w-11 h-11 rounded-[16px] object-cover shrink-0" />`;
+        avatarHtml = renderMemberAvatar('marco', 'w-11 h-11 rounded-[16px] text-[16px] shadow-sm');
       } else if (acc.owner === 'chai') {
-        avatarHtml = `<img src="${AVATARS.chai}" alt="Chai" class="w-11 h-11 rounded-[16px] object-cover shrink-0" />`;
+        avatarHtml = renderMemberAvatar('chai', 'w-11 h-11 rounded-[16px] text-[16px] shadow-sm');
       }
 
       return `
@@ -3271,7 +3316,9 @@ window.addEventListener('DOMContentLoaded', () => {
   renderSavingsDrawer();
   syncInstallAppUi();
   registerServiceWorker();
-  openUserPicker(false);
+  if (!state.activeUser) {
+    openUserPicker(false);
+  }
 
   const hashPage = (window.location.hash || '').replace('#', '').toLowerCase();
   if (hashPage && PAGE_TITLES[hashPage]) {

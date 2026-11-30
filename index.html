@@ -1098,7 +1098,7 @@
       </div>
 
       <!-- ===================== USER SELECTION OVERLAY ===================== -->
-      <div id="user-picker-overlay" class="absolute inset-0 bg-[#fafafc] z-[110] flex flex-col justify-between p-6 transition-opacity duration-300">
+      <div id="user-picker-overlay" class="hidden absolute inset-0 bg-[#fafafc] z-[110] flex flex-col justify-between p-6 transition-opacity duration-300">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <div class="w-8 h-8 bg-[#00895c] rounded-lg flex items-center justify-center text-white font-bold">
@@ -1124,7 +1124,7 @@
           <div class="grid grid-cols-2 gap-4">
             <button type="button" id="user-card-marco" onclick="selectActiveUser('marco')" class="group bg-white rounded-3xl p-5 shadow-sm border-2 border-slate-100 hover:border-[#006e49] hover:shadow-md flex flex-col items-center gap-3 transition-all text-center relative">
               <span id="user-active-badge-marco" class="hidden absolute top-3 right-3 bg-[#e0faee] text-[#006e49] text-[10px] font-bold px-2 py-0.5 rounded-full">Active</span>
-              <img src="https://i.pravatar.cc/100?img=11" alt="Marco" class="w-20 h-20 rounded-full object-cover border-4 border-slate-100 group-hover:border-[#e0faee] shadow-sm transition-colors" />
+              <span aria-label="Marco" class="w-16 h-16 rounded-full bg-gradient-to-br from-[#4a5a7b] to-[#294c6f] text-white text-[24px] font-bold flex items-center justify-center border-4 border-slate-100 group-hover:border-[#d1ddf8] shadow-sm transition-colors select-none">M</span>
               <div>
                 <p class="font-bold text-[16px] text-slate-800">Marco</p>
                 <p class="text-[11px] text-slate-400 font-medium mt-0.5">Tap to continue</p>
@@ -1133,7 +1133,7 @@
 
             <button type="button" id="user-card-chai" onclick="selectActiveUser('chai')" class="group bg-white rounded-3xl p-5 shadow-sm border-2 border-slate-100 hover:border-[#006e49] hover:shadow-md flex flex-col items-center gap-3 transition-all text-center relative">
               <span id="user-active-badge-chai" class="hidden absolute top-3 right-3 bg-[#e0faee] text-[#006e49] text-[10px] font-bold px-2 py-0.5 rounded-full">Active</span>
-              <img src="https://i.pravatar.cc/100?img=47" alt="Chai" class="w-20 h-20 rounded-full object-cover border-4 border-slate-100 group-hover:border-[#e0faee] shadow-sm transition-colors" />
+              <span aria-label="Chai" class="w-16 h-16 rounded-full bg-gradient-to-br from-[#00895c] to-[#006e49] text-white text-[24px] font-bold flex items-center justify-center border-4 border-slate-100 group-hover:border-[#e0faee] shadow-sm transition-colors select-none">C</span>
               <div>
                 <p class="font-bold text-[16px] text-slate-800">Chai</p>
                 <p class="text-[11px] text-slate-400 font-medium mt-0.5">Tap to continue</p>
@@ -1143,7 +1143,7 @@
         </div>
 
         <p class="text-center text-[11px] text-slate-400 font-medium">
-          Session-only mode • You can switch users anytime from the top right.
+          Your selected profile is remembered on this device • Switch anytime from the top right.
         </p>
       </div>
 
