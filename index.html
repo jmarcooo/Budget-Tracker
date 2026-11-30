@@ -32,8 +32,26 @@
         button, a {
             touch-action: manipulation;
         }
-        .pt-safe { padding-top: env(safe-area-inset-top); }
-        .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+        .header-safe-top {
+            padding-top: calc(14px + env(safe-area-inset-top, 0px)) !important;
+        }
+        .nav-safe-bottom {
+            padding-left: calc(16px + env(safe-area-inset-left, 0px)) !important;
+            padding-right: calc(16px + env(safe-area-inset-right, 0px)) !important;
+            padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+        .main-safe-bottom {
+            padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+        @media (display-mode: standalone) {
+            .nav-safe-bottom {
+                padding-bottom: max(24px, calc(10px + env(safe-area-inset-bottom, 0px))) !important;
+            }
+            .main-safe-bottom {
+                padding-bottom: max(112px, calc(96px + env(safe-area-inset-bottom, 0px))) !important;
+            }
+        }
+        .pb-safe { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important; }
         .scrollbar-hide::-webkit-scrollbar { display: none; }
         .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
     </style>
@@ -42,7 +60,7 @@
   <div class="w-full sm:max-w-[400px] h-[100dvh] sm:max-h-[850px] sm:my-auto bg-[#fafafc] sm:rounded-[40px] sm:shadow-2xl sm:border-[8px] sm:border-slate-800 relative overflow-clip font-sans text-slate-800 flex flex-col mx-auto">
 
       <!-- Header -->
-      <header class="flex items-center justify-between px-4 py-4 pt-safe bg-white sticky top-0 z-40 shadow-sm shrink-0">
+      <header class="header-safe-top flex items-center justify-between px-4 pb-3.5 bg-white sticky top-0 z-40 shadow-sm shrink-0">
         <div class="flex items-center gap-2 cursor-pointer" onclick="navigateTo('dashboard')">
           <div class="w-8 h-8 bg-[#00895c] rounded-lg flex items-center justify-center text-white font-bold">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
@@ -65,7 +83,7 @@
       </header>
 
       <!-- Main Page Content -->
-      <main id="app-content" class="flex-1 overflow-y-auto pb-24 scrollbar-hide relative">
+      <main id="app-content" class="main-safe-bottom flex-1 overflow-y-auto scrollbar-hide relative">
         <!-- Content will be loaded here -->
       </main>
 
@@ -76,9 +94,9 @@
       </div>
 
       <!-- Bottom Navigation -->
-      <nav class="absolute bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200/80 px-2 pt-1.5 pb-2 grid grid-cols-5 items-end z-50 pb-safe shadow-[0_-4px_16px_rgba(15,23,42,0.04)]">
+      <nav class="nav-safe-bottom absolute bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200/80 pt-2 grid grid-cols-5 items-end z-50 shadow-[0_-4px_16px_rgba(15,23,42,0.04)]">
         <button type="button" data-page="dashboard" class="nav-item active-nav group relative flex flex-col items-center justify-end gap-1 py-1 text-[#006e49] cursor-pointer transition-colors" onclick="loadPage('dashboard', 'Dashboard', this)">
-          <span class="nav-indicator absolute -top-1.5 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-100 scale-x-100"></span>
+          <span class="nav-indicator absolute -top-2 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-100 scale-x-100"></span>
           <span class="nav-pill w-11 h-7 rounded-full bg-[#e0faee] ring-1 ring-[#b7efd7] flex items-center justify-center transition-all duration-200">
             <i data-lucide="home" class="w-[19px] h-[19px] stroke-[2.25] nav-icon"></i>
           </span>
@@ -86,7 +104,7 @@
         </button>
 
         <button type="button" data-page="goals" class="nav-item group relative flex flex-col items-center justify-end gap-1 py-1 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors" onclick="loadPage('goals', 'Goals', this)">
-          <span class="nav-indicator absolute -top-1.5 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-0 scale-x-0"></span>
+          <span class="nav-indicator absolute -top-2 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-0 scale-x-0"></span>
           <span class="nav-pill w-11 h-7 rounded-full bg-transparent flex items-center justify-center transition-all duration-200 group-hover:bg-slate-100">
             <i data-lucide="target" class="w-[19px] h-[19px] stroke-[1.85] nav-icon"></i>
           </span>
@@ -101,7 +119,7 @@
         </button>
 
         <button type="button" data-page="activity" class="nav-item group relative flex flex-col items-center justify-end gap-1 py-1 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors" onclick="loadPage('activity', 'Activity', this)">
-          <span class="nav-indicator absolute -top-1.5 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-0 scale-x-0"></span>
+          <span class="nav-indicator absolute -top-2 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-0 scale-x-0"></span>
           <span class="nav-pill w-11 h-7 rounded-full bg-transparent flex items-center justify-center transition-all duration-200 group-hover:bg-slate-100">
             <i data-lucide="file-text" class="w-[19px] h-[19px] stroke-[1.85] nav-icon"></i>
           </span>
@@ -109,7 +127,7 @@
         </button>
 
         <button type="button" data-page="bills" class="nav-item group relative flex flex-col items-center justify-end gap-1 py-1 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors" onclick="loadPage('bills', 'Bills', this)">
-          <span class="nav-indicator absolute -top-1.5 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-0 scale-x-0"></span>
+          <span class="nav-indicator absolute -top-2 w-7 h-[3px] rounded-full bg-[#006e49] transition-all duration-200 opacity-0 scale-x-0"></span>
           <span class="nav-pill w-11 h-7 rounded-full bg-transparent flex items-center justify-center transition-all duration-200 group-hover:bg-slate-100">
             <i data-lucide="receipt" class="w-[19px] h-[19px] stroke-[1.85] nav-icon"></i>
           </span>
