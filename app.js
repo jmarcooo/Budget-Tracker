@@ -64,6 +64,8 @@ function createInitialState() {
     activeUser: null, // 'marco' | 'chai' | null
     accounts: [],
     selectedAccountId: 'all',
+    accountFilter: 'all',
+    activeEditAccountId: null,
     transactions: [],
     goals: [],
     goalContributionsCount: 0,
@@ -78,6 +80,7 @@ function createInitialState() {
     activePayBillId: null,
     activeDeleteBillId: null,
     activeEditBillId: null,
+    pendingBillEdit: null,
     analyticsRange: 6,
     spendingScope: 'all', // 'all' | 'shared'
     currentPage: 'dashboard',
@@ -155,20 +158,13 @@ function renderHeaderUser() {
   if (!btn) return;
 
   if (!state.activeUser) {
-    btn.innerHTML = `
-      <div class="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center text-slate-500">
-        <i data-lucide="user" class="w-4 h-4"></i>
-      </div>
-      <span class="text-[11px] font-bold text-slate-600">Select</span>
-    `;
+    btn.title = 'Select user';
+    btn.innerHTML = `<i data-lucide="user" class="w-4 h-4 text-slate-500"></i>`;
   } else {
     const label = getMemberLabel(state.activeUser);
     const avatar = AVATARS[state.activeUser];
-    btn.innerHTML = `
-      <img src="${avatar}" alt="${label}" class="w-7 h-7 rounded-full object-cover border border-[#006e49]" />
-      <span class="text-[11px] font-bold text-slate-700">${label}</span>
-      <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
-    `;
+    btn.title = `Signed in as ${label} (click to switch)`;
+    btn.innerHTML = `<img src="${avatar}" alt="${label}" class="w-8 h-8 rounded-full object-cover border-2 border-[#006e49] shadow-sm" />`;
   }
   refreshIcons();
 }
@@ -267,6 +263,7 @@ function openSheet(modalId, backdropId) {
   const modal = document.getElementById(modalId);
   const backdrop = document.getElementById(backdropId);
   if (!modal || !backdrop) return;
+  modal.classList.remove('invisible', 'pointer-events-none');
   modal.classList.remove('translate-y-full');
   backdrop.classList.remove('opacity-0', 'pointer-events-none');
 }
@@ -275,8 +272,13 @@ function closeSheet(modalId, backdropId) {
   const modal = document.getElementById(modalId);
   const backdrop = document.getElementById(backdropId);
   if (!modal || !backdrop) return;
-  modal.classList.add('translate-y-full');
+  modal.classList.add('translate-y-full', 'pointer-events-none');
   backdrop.classList.add('opacity-0', 'pointer-events-none');
+  setTimeout(() => {
+    if (modal.classList.contains('translate-y-full')) {
+      modal.classList.add('invisible');
+    }
+  }, 300);
 }
 
 function isSheetOpen(modalId) {
@@ -550,28 +552,24 @@ function openEditBillModal(billId) {
   const bill = state.bills.find((b) => b.id === billId);
   if (!bill) return;
   state.activeEditBillId = billId;
+  state.pendingBillEdit = null;
   showFormError('edit-bill-error', '');
 
   const nameInput = document.getElementById('edit-bill-name-input');
   const amountInput = document.getElementById('edit-bill-amount-input');
   const dueInput = document.getElementById('edit-bill-due-input');
+  const catSelect = document.getElementById('edit-bill-category-select');
+  const respSelect = document.getElementById('edit-bill-responsibility-select');
+  const memberSelect = document.getElementById('edit-bill-member-select');
   const noteInput = document.getElementById('edit-bill-note-input');
-  const scopeWrapper = document.getElementById('edit-bill-scope-wrapper');
-  const scopeSelect = document.getElementById('edit-bill-scope-select');
 
   if (nameInput) nameInput.value = bill.name;
-  if (amountInput) amountInput.value = bill.amount.toFixed(2);
+  if (amountInput) amountInput.value = (bill.paid ? (bill.paidAmount ?? bill.amount) : bill.amount).toFixed(2);
   if (dueInput) dueInput.value = bill.dueDate || getTodayDateInputValue();
+  if (catSelect) catSelect.value = bill.category || 'bills';
+  if (respSelect) respSelect.value = bill.responsibility || 'shared';
+  if (memberSelect) memberSelect.value = bill.member || 'both';
   if (noteInput) noteInput.value = bill.note || '';
-
-  const hasFutureUnpaid = Boolean(
-    bill.seriesId &&
-      state.bills.some(
-        (b) => b.id !== bill.id && !b.paid && b.seriesId === bill.seriesId && (b.dueDate || '') > (bill.dueDate || '')
-      )
-  );
-  if (scopeWrapper) scopeWrapper.classList.toggle('hidden', !hasFutureUnpaid);
-  if (scopeSelect) scopeSelect.value = 'single';
 
   openSheet('edit-bill-modal', 'edit-bill-modal-backdrop');
   refreshIcons();
@@ -580,7 +578,26 @@ function openEditBillModal(billId) {
 
 function closeEditBillModal() {
   state.activeEditBillId = null;
+  state.pendingBillEdit = null;
   closeSheet('edit-bill-modal', 'edit-bill-modal-backdrop');
+}
+
+function openConfirmEditBillModal(billName, succeedingCount) {
+  const descEl = document.getElementById('confirm-edit-bill-desc');
+  const succBtn = document.getElementById('confirm-edit-succeeding-btn');
+  if (descEl) {
+    descEl.textContent = `"${billName}" is a recurring bill with ${succeedingCount} succeeding occurrence${succeedingCount === 1 ? '' : 's'}. Save changes only for the current bill or apply to succeeding bills as well?`;
+  }
+  if (succBtn) {
+    succBtn.textContent = `Apply to Current & Succeeding (${succeedingCount + 1})`;
+  }
+  openSheet('confirm-edit-bill-modal', 'confirm-edit-bill-backdrop');
+  refreshIcons();
+}
+
+function closeConfirmEditBillModal() {
+  state.pendingBillEdit = null;
+  closeSheet('confirm-edit-bill-modal', 'confirm-edit-bill-backdrop');
 }
 
 // ============================================================================
@@ -645,6 +662,26 @@ function syncAccountSelects() {
 
   if (goalAcctSel) goalAcctSel.innerHTML = optionalAccountOpts;
   if (payBillAcctSel) payBillAcctSel.innerHTML = optionalAccountOpts;
+  syncHeaderAccountsShortcut();
+}
+
+function syncHeaderAccountsShortcut() {
+  const btn = document.getElementById('header-accounts-btn');
+  const badge = document.getElementById('header-accounts-count');
+  if (btn) {
+    const isAccounts = state.currentPage === 'accounts';
+    btn.classList.toggle('bg-[#e0faee]', isAccounts);
+    btn.classList.toggle('text-[#006e49]', isAccounts);
+    btn.classList.toggle('ring-1', isAccounts);
+    btn.classList.toggle('ring-[#b7efd7]', isAccounts);
+    btn.classList.toggle('bg-slate-100', !isAccounts);
+    btn.classList.toggle('text-slate-600', !isAccounts);
+  }
+  if (badge) {
+    const count = state.accounts.length;
+    badge.textContent = String(count);
+    badge.classList.toggle('hidden', count === 0);
+  }
 }
 
 function handleCreateAccount() {
@@ -747,6 +784,108 @@ function deleteAccount(accountId, evt) {
   renderSavingsDrawer();
   renderCurrentPage();
   showToast(`Removed "${acc.name}"`);
+}
+
+function openEditAccountModal(accountId) {
+  const acc = getAccountById(accountId);
+  if (!acc) return;
+  state.activeEditAccountId = accountId;
+  showFormError('edit-account-error', '');
+
+  const nameInput = document.getElementById('edit-account-name-input');
+  const typeSel = document.getElementById('edit-account-type-select');
+  const ownerSel = document.getElementById('edit-account-owner-select');
+  const balInput = document.getElementById('edit-account-balance-input');
+
+  if (nameInput) nameInput.value = acc.name;
+  if (typeSel) typeSel.value = acc.type || 'savings';
+  if (ownerSel) ownerSel.value = acc.owner || 'joint';
+  if (balInput) balInput.value = acc.balance.toFixed(2);
+
+  openSheet('edit-account-modal', 'edit-account-modal-backdrop');
+  setTimeout(() => nameInput?.focus(), 180);
+}
+
+function closeEditAccountModal() {
+  state.activeEditAccountId = null;
+  closeSheet('edit-account-modal', 'edit-account-modal-backdrop');
+}
+
+function handleSaveAccountEdit() {
+  const acc = getAccountById(state.activeEditAccountId);
+  if (!acc) return;
+
+  const nameInput = document.getElementById('edit-account-name-input');
+  const typeSel = document.getElementById('edit-account-type-select');
+  const ownerSel = document.getElementById('edit-account-owner-select');
+  const balInput = document.getElementById('edit-account-balance-input');
+
+  const name = (nameInput?.value || '').trim();
+  const type = typeSel?.value || acc.type;
+  const owner = ownerSel?.value || acc.owner;
+  const balance = parseFloat(balInput?.value);
+
+  if (!name) {
+    showFormError('edit-account-error', 'Please enter an account name.');
+    return;
+  }
+  if (Number.isNaN(balance)) {
+    showFormError('edit-account-error', 'Please enter a valid balance.');
+    return;
+  }
+
+  const oldBalance = acc.balance;
+  acc.name = name;
+  acc.type = type;
+  acc.owner = owner;
+  acc.balance = balance;
+
+  // Keep existing transaction display names in sync
+  state.transactions.forEach((tx) => {
+    if (tx.accountId === acc.id) tx.accountName = name;
+    if (tx.toAccountId === acc.id) tx.toAccountName = name;
+  });
+
+  if (Math.abs(balance - oldBalance) > 0.001) {
+    addActivity({
+      kind: 'account',
+      actor: getMemberLabel(state.activeUser || owner),
+      messageHtml: `Adjusted <span class="font-semibold">${escapeHtml(name)}</span> balance to <span class="font-bold text-[#00895c]">${formatCurrency(balance)}</span>.`,
+      meta: ACCOUNT_TYPE_LABELS[type] || type,
+      icon: 'landmark',
+      iconBg: '#e0faee',
+      iconColor: '#006e49',
+    });
+  }
+
+  showFormError('edit-account-error', '');
+  syncAccountSelects();
+  closeEditAccountModal();
+  renderSavingsDrawer();
+  renderCurrentPage();
+  showToast(`Updated "${name}"`);
+}
+
+function setAccountFilter(filter) {
+  state.accountFilter = filter;
+  renderAccountsPage();
+}
+
+function viewAccountOnDashboard(accountId) {
+  state.selectedAccountId = accountId;
+  renderSavingsDrawer();
+  navigateTo('dashboard');
+}
+
+function openTrackForAccount(accountId, type) {
+  setTrackType(type);
+  showFormError('track-error', '');
+  syncAccountSelects();
+  const select = document.getElementById('track-account-select');
+  if (select) select.value = accountId;
+  const memberSel = document.getElementById('track-member-select');
+  if (memberSel && state.activeUser) memberSel.value = state.activeUser;
+  openSheet('track-modal', 'track-modal-backdrop');
 }
 
 function renderSavingsDrawer() {
@@ -1522,6 +1661,36 @@ function handleCreateBill() {
   );
 }
 
+function syncEditedBillRecord(targetBill, editData, updateDueDate) {
+  const catMeta = CATEGORY_META[editData.category] || CATEGORY_META.bills;
+  targetBill.name = editData.name;
+  targetBill.amount = editData.amount;
+  if (updateDueDate) targetBill.dueDate = editData.dueDate;
+  targetBill.category = editData.category;
+  targetBill.responsibility = editData.responsibility;
+  targetBill.member = editData.member;
+  targetBill.note = editData.note;
+
+  if (targetBill.paid && targetBill.paidTxId) {
+    const oldPaid = targetBill.paidAmount ?? targetBill.amount;
+    const diff = editData.amount - oldPaid;
+    targetBill.paidAmount = editData.amount;
+
+    const tx = state.transactions.find((t) => t.id === targetBill.paidTxId);
+    if (tx) {
+      if (tx.accountId && Math.abs(diff) > 0.0001) {
+        const acc = getAccountById(tx.accountId);
+        if (acc) acc.balance -= diff;
+      }
+      tx.amount = editData.amount;
+      tx.note = editData.name;
+      tx.category = editData.category;
+      tx.categoryLabel = catMeta.label;
+      tx.responsibility = editData.responsibility;
+    }
+  }
+}
+
 function handleSaveBillEdit() {
   const bill = state.bills.find((b) => b.id === state.activeEditBillId);
   if (!bill) return;
@@ -1529,14 +1698,18 @@ function handleSaveBillEdit() {
   const nameInput = document.getElementById('edit-bill-name-input');
   const amountInput = document.getElementById('edit-bill-amount-input');
   const dueInput = document.getElementById('edit-bill-due-input');
+  const catSelect = document.getElementById('edit-bill-category-select');
+  const respSelect = document.getElementById('edit-bill-responsibility-select');
+  const memberSelect = document.getElementById('edit-bill-member-select');
   const noteInput = document.getElementById('edit-bill-note-input');
-  const scopeSelect = document.getElementById('edit-bill-scope-select');
 
   const name = (nameInput?.value || '').trim();
   const amount = parseFloat(amountInput?.value);
   const dueDate = dueInput?.value || bill.dueDate;
+  const category = catSelect?.value || bill.category || 'bills';
+  const responsibility = respSelect?.value || bill.responsibility || 'shared';
+  const member = memberSelect?.value || bill.member || 'both';
   const note = (noteInput?.value || '').trim();
-  const scope = scopeSelect?.value || 'single';
 
   if (!name) {
     showFormError('edit-bill-error', 'Please enter a bill name.');
@@ -1547,31 +1720,68 @@ function handleSaveBillEdit() {
     return;
   }
 
-  const originalDueDate = bill.dueDate || '';
-  bill.name = name;
-  bill.amount = amount;
-  bill.dueDate = dueDate;
-  bill.note = note;
+  showFormError('edit-bill-error', '');
+
+  state.pendingBillEdit = {
+    billId: bill.id,
+    originalDueDate: bill.dueDate || '',
+    name,
+    amount,
+    dueDate,
+    category,
+    responsibility,
+    member,
+    note,
+  };
+
+  if (bill.seriesId) {
+    const succeedingCount = state.bills.filter(
+      (b) => b.id !== bill.id && b.seriesId === bill.seriesId && (b.dueDate || '') > (bill.dueDate || '')
+    ).length;
+
+    if (succeedingCount > 0) {
+      openConfirmEditBillModal(name, succeedingCount);
+      return;
+    }
+  }
+
+  applyBillEdit('single');
+}
+
+function applyBillEdit(scope) {
+  const editData = state.pendingBillEdit;
+  if (!editData) {
+    closeConfirmEditBillModal();
+    return;
+  }
+
+  const bill = state.bills.find((b) => b.id === editData.billId);
+  if (!bill) {
+    closeConfirmEditBillModal();
+    closeEditBillModal();
+    return;
+  }
+
+  syncEditedBillRecord(bill, editData, true);
 
   let updatedCount = 1;
-  if (scope === 'future' && bill.seriesId) {
+  if (scope === 'succeeding' && bill.seriesId) {
     state.bills.forEach((b) => {
-      if (b.id !== bill.id && !b.paid && b.seriesId === bill.seriesId && (b.dueDate || '') > originalDueDate) {
-        b.name = name;
-        b.amount = amount;
-        b.note = note;
+      if (b.id !== bill.id && b.seriesId === bill.seriesId && (b.dueDate || '') > editData.originalDueDate) {
+        syncEditedBillRecord(b, editData, false);
         updatedCount += 1;
       }
     });
   }
 
-  showFormError('edit-bill-error', '');
+  syncAccountSelects();
+  closeConfirmEditBillModal();
   closeEditBillModal();
   renderCurrentPage();
   showToast(
     updatedCount > 1
-      ? `Updated ${updatedCount} bills (${formatCurrency(amount)})`
-      : `Updated "${name}" to ${formatCurrency(amount)}`
+      ? `Applied changes to ${updatedCount} bills`
+      : `Saved changes to "${editData.name}"`
   );
 }
 
@@ -1779,6 +1989,7 @@ function renderCurrentPage() {
   else if (state.currentPage === 'goals') renderGoalsPage();
   else if (state.currentPage === 'activity') renderActivityPage();
   else if (state.currentPage === 'bills') renderBillsPage();
+  else if (state.currentPage === 'accounts') renderAccountsPage();
 }
 
 function renderDashboardPage() {
@@ -2687,9 +2898,7 @@ function renderBillsPage() {
         ? `Paid by ${escapeHtml(getMemberLabel(bill.paidBy))} • ${escapeHtml(bill.paidAccountName || 'External')}`
         : `${formatDueDateLabel(bill.dueDate)}`;
 
-      const editBtn = bill.paid
-        ? ''
-        : `<button type="button" title="Edit bill" onclick="openEditBillModal('${escapeHtml(bill.id)}')" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors">
+      const editBtn = `<button type="button" title="Edit bill" onclick="openEditBillModal('${escapeHtml(bill.id)}')" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors">
              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
            </button>`;
 
@@ -2745,6 +2954,132 @@ function renderBillsPage() {
   refreshIcons();
 }
 
+function renderAccountsPage() {
+  const totalBalEl = document.getElementById('accounts-total-balance');
+  const totalCountEl = document.getElementById('accounts-total-count');
+  const jointTotalEl = document.getElementById('accounts-joint-total');
+  const marcoTotalEl = document.getElementById('accounts-marco-total');
+  const chaiTotalEl = document.getElementById('accounts-chai-total');
+  const listEl = document.getElementById('accounts-page-list');
+
+  if (!listEl) return;
+
+  const totalBalance = getTotalBalance();
+  const jointTotal = state.accounts.filter((a) => a.owner === 'joint').reduce((s, a) => s + a.balance, 0);
+  const marcoTotal = state.accounts.filter((a) => a.owner === 'marco').reduce((s, a) => s + a.balance, 0);
+  const chaiTotal = state.accounts.filter((a) => a.owner === 'chai').reduce((s, a) => s + a.balance, 0);
+
+  if (totalBalEl) totalBalEl.textContent = formatCurrency(totalBalance);
+  if (totalCountEl) {
+    totalCountEl.textContent = `${state.accounts.length} account${state.accounts.length === 1 ? '' : 's'} created`;
+  }
+  if (jointTotalEl) jointTotalEl.textContent = formatCompactCurrency(jointTotal);
+  if (marcoTotalEl) marcoTotalEl.textContent = formatCompactCurrency(marcoTotal);
+  if (chaiTotalEl) chaiTotalEl.textContent = formatCompactCurrency(chaiTotal);
+
+  // Update filter pills
+  document.querySelectorAll('.account-filter-btn').forEach((btn) => {
+    const f = btn.dataset.filter;
+    if (f === 'all') btn.textContent = `All (${state.accounts.length})`;
+    const isActive = f === state.accountFilter;
+    btn.className = isActive
+      ? 'account-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm'
+      : 'account-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold';
+  });
+
+  const filtered = state.accounts.filter((acc) => {
+    if (state.accountFilter === 'all') return true;
+    if (['joint', 'marco', 'chai'].includes(state.accountFilter)) return acc.owner === state.accountFilter;
+    return acc.type === state.accountFilter;
+  });
+
+  if (filtered.length === 0) {
+    const isFilteredEmpty = state.accounts.length > 0;
+    listEl.innerHTML = `
+      <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
+        <div class="w-12 h-12 bg-[#e0faee] rounded-2xl flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="wallet" class="w-6 h-6 text-[#006e49]"></i>
+        </div>
+        <h3 class="font-bold text-[15px] text-slate-800">${isFilteredEmpty ? 'No accounts match this filter' : 'No accounts yet'}</h3>
+        <p class="text-[12px] text-slate-500 mt-1 mb-4">${
+          isFilteredEmpty
+            ? 'Switch filter tabs or add a new account.'
+            : 'Add your bank accounts, e-wallets, cash, or credit cards to manage all balances in one place.'
+        }</p>
+        <button type="button" onclick="toggleAddAccountModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+          <i data-lucide="plus" class="w-4 h-4"></i> ${isFilteredEmpty ? 'Add Account' : 'Add First Account'}
+        </button>
+      </div>
+    `;
+    refreshIcons();
+    return;
+  }
+
+  listEl.innerHTML = filtered
+    .map((acc) => {
+      const isSelected = state.selectedAccountId === acc.id;
+      const ownerLabel = acc.owner === 'joint' ? 'Joint' : acc.owner === 'marco' ? 'Marco' : 'Chai';
+      const typeLabel = ACCOUNT_TYPE_LABELS[acc.type] || acc.type;
+      const txCount = state.transactions.filter((t) => t.accountId === acc.id || t.toAccountId === acc.id).length;
+
+      let avatarHtml = `
+        <div class="w-11 h-11 bg-[#e0faee] rounded-[16px] flex items-center justify-center shrink-0">
+          <i data-lucide="landmark" class="w-5 h-5 text-[#006e49]"></i>
+        </div>
+      `;
+      if (acc.owner === 'marco') {
+        avatarHtml = `<img src="${AVATARS.marco}" alt="Marco" class="w-11 h-11 rounded-[16px] object-cover shrink-0" />`;
+      } else if (acc.owner === 'chai') {
+        avatarHtml = `<img src="${AVATARS.chai}" alt="Chai" class="w-11 h-11 rounded-[16px] object-cover shrink-0" />`;
+      }
+
+      return `
+        <div class="account-page-card bg-white rounded-2xl p-4 shadow-sm border ${isSelected ? 'border-[#006e49] ring-1 ring-[#b7efd7]' : 'border-slate-100'}">
+          <div class="flex justify-between items-start gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              ${avatarHtml}
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <h4 class="font-bold text-[15px] text-slate-800 truncate">${escapeHtml(acc.name)}</h4>
+                  ${isSelected ? '<span class="bg-[#e0faee] text-[#006e49] text-[9px] font-bold px-2 py-0.5 rounded-full">Active</span>' : ''}
+                </div>
+                <p class="text-[11px] text-slate-500 font-medium mt-0.5 truncate">${escapeHtml(typeLabel)} • ${ownerLabel} • ${txCount} tx</p>
+              </div>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="font-bold text-[16px] ${acc.balance < 0 ? 'text-[#c93b32]' : 'text-slate-800'}">${formatCurrency(acc.balance)}</p>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 mt-3.5 pt-3 border-t border-slate-100">
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="openTrackForAccount('${escapeHtml(acc.id)}', 'income')" class="bg-[#e0faee] hover:bg-[#c9f5df] text-[#006e49] text-[10.5px] font-bold px-2.5 py-1.5 rounded-lg transition-colors">
+                + Income
+              </button>
+              <button type="button" onclick="openTrackForAccount('${escapeHtml(acc.id)}', 'expense')" class="bg-[#fbe7e6] hover:bg-[#f6d3d1] text-[#c93b32] text-[10.5px] font-bold px-2.5 py-1.5 rounded-lg transition-colors">
+                - Expense
+              </button>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" title="View on Dashboard" onclick="viewAccountOnDashboard('${escapeHtml(acc.id)}')" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-[#1c3f60] flex items-center justify-center transition-colors">
+                <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i>
+              </button>
+              <button type="button" title="Edit account" onclick="openEditAccountModal('${escapeHtml(acc.id)}')" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              </button>
+              <button type="button" title="Delete account" onclick="deleteAccount('${escapeHtml(acc.id)}', event)" class="w-8 h-8 rounded-xl hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center transition-colors">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  refreshIcons();
+}
+
 // ============================================================================
 // Page Navigation & Loading
 // ============================================================================
@@ -2754,6 +3089,7 @@ const PAGE_TITLES = {
   goals: 'Goals',
   activity: 'Activity',
   bills: 'Bills',
+  accounts: 'Accounts',
 };
 
 function navigateTo(pageName) {
@@ -2830,6 +3166,7 @@ async function loadPage(pageName, title, element) {
       }
     }
 
+    syncHeaderAccountsShortcut();
     renderCurrentPage();
   } catch (error) {
     console.error('Error loading page:', error);
@@ -2847,6 +3184,9 @@ async function loadPage(pageName, title, element) {
 // ============================================================================
 
 window.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.translate-y-full').forEach((el) => {
+    el.classList.add('invisible', 'pointer-events-none');
+  });
   refreshIcons();
   renderHeaderUser();
   setTrackType('expense');

@@ -13,7 +13,7 @@
     </style>
 </head>
 <body class="bg-[#fafafc] sm:bg-slate-100 sm:flex sm:justify-center sm:min-h-screen sm:py-8 m-0 p-0">
-  <div class="w-full sm:max-w-[400px] h-[100dvh] sm:max-h-[850px] sm:my-auto bg-[#fafafc] sm:rounded-[40px] sm:shadow-2xl sm:border-[8px] sm:border-slate-800 relative overflow-hidden font-sans text-slate-800 flex flex-col mx-auto">
+  <div class="w-full sm:max-w-[400px] h-[100dvh] sm:max-h-[850px] sm:my-auto bg-[#fafafc] sm:rounded-[40px] sm:shadow-2xl sm:border-[8px] sm:border-slate-800 relative overflow-clip font-sans text-slate-800 flex flex-col mx-auto">
 
       <!-- Header -->
       <header class="flex items-center justify-between px-4 py-4 bg-white sticky top-0 z-40 shadow-sm shrink-0">
@@ -27,12 +27,15 @@
           <span class="font-bold text-[15px] text-[#006e49]">Vault</span>
         </div>
         <div id="header-title" class="font-semibold text-[17px] text-slate-800 absolute left-1/2 -translate-x-1/2">Dashboard</div>
-        <button type="button" id="header-user-trigger" onclick="openUserPicker(true)" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200/80 pl-1 pr-2 py-1 rounded-full transition-colors" title="Switch user">
-          <div class="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center text-slate-500">
-            <i data-lucide="user" class="w-4 h-4"></i>
-          </div>
-          <span class="text-[11px] font-bold text-slate-600">Select</span>
-        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" id="header-accounts-btn" onclick="navigateTo('accounts')" class="relative w-8 h-8 rounded-full bg-slate-100 hover:bg-[#e0faee] text-slate-600 hover:text-[#006e49] flex items-center justify-center transition-colors" title="View all accounts" aria-label="View all accounts">
+            <i data-lucide="wallet" class="w-4 h-4"></i>
+            <span id="header-accounts-count" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-[#006e49] text-white text-[9px] font-bold rounded-full flex items-center justify-center leading-none border border-white">0</span>
+          </button>
+          <button type="button" id="header-user-trigger" onclick="openUserPicker(true)" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200/80 flex items-center justify-center transition-colors" title="Switch user" aria-label="Switch user">
+            <i data-lucide="user" class="w-4 h-4 text-slate-500"></i>
+          </button>
+        </div>
       </header>
 
       <!-- Main Page Content -->
@@ -96,9 +99,14 @@
 
         <div class="flex justify-between items-center px-6 py-2 shrink-0">
           <h2 class="text-[15px] font-bold text-slate-800">Accounts &amp; Savings</h2>
-          <button type="button" class="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleSavingsDrawer()">
-            <i data-lucide="x" class="w-4 h-4"></i>
-          </button>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="toggleSavingsDrawer(); navigateTo('accounts');" class="text-[11px] font-bold text-[#006e49] hover:text-[#005a3b] px-2.5 py-1 rounded-full bg-[#e0faee] transition-colors">
+              Manage All
+            </button>
+            <button type="button" class="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleSavingsDrawer()">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
         </div>
 
         <div class="px-6 pt-3 pb-8 space-y-5 overflow-y-auto">
@@ -176,6 +184,70 @@
 
           <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2 transition-colors">
             Create Account
+          </button>
+        </form>
+      </div>
+
+      <!-- ===================== EDIT ACCOUNT MODAL ===================== -->
+      <div id="edit-account-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeEditAccountModal()"></div>
+
+      <div id="edit-account-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <h2 class="text-[15px] font-bold text-slate-800">Edit Account</h2>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="closeEditAccountModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <form onsubmit="event.preventDefault(); handleSaveAccountEdit();" class="px-6 pt-2 pb-6 space-y-4 overflow-y-auto">
+          <div id="edit-account-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
+          <div class="space-y-3 mt-1">
+            <div class="space-y-1">
+              <label for="edit-account-name-input" class="text-[11px] font-semibold text-slate-600">Account Name</label>
+              <input id="edit-account-name-input" type="text" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49]" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div class="space-y-1">
+                <label for="edit-account-type-select" class="text-[11px] font-semibold text-slate-600">Account Type</label>
+                <div class="relative">
+                  <select id="edit-account-type-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                    <option value="savings">Savings</option>
+                    <option value="wallet">E-Wallet</option>
+                    <option value="cash">Cash</option>
+                    <option value="credit">Credit Card</option>
+                  </select>
+                  <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                </div>
+              </div>
+
+              <div class="space-y-1">
+                <label for="edit-account-owner-select" class="text-[11px] font-semibold text-slate-600">Owner</label>
+                <div class="relative">
+                  <select id="edit-account-owner-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                    <option value="joint">Joint</option>
+                    <option value="marco">Marco</option>
+                    <option value="chai">Chai</option>
+                  </select>
+                  <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label for="edit-account-balance-input" class="text-[11px] font-semibold text-slate-600">Current Balance</label>
+              <div class="flex items-center w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus-within:border-[#006e49]">
+                <span class="text-slate-400 font-bold mr-2 text-[12px]">₱</span>
+                <input id="edit-account-balance-input" type="number" step="0.01" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none" />
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2 transition-colors">
+            Save Account
           </button>
         </form>
       </div>
@@ -554,6 +626,16 @@
         </div>
 
         <div class="px-6 pt-2 pb-8 space-y-2.5 overflow-y-auto">
+          <button type="button" onclick="toggleMoreDrawer(); navigateTo('accounts');" class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-left transition-colors">
+            <div class="w-10 h-10 bg-[#ede9fe] rounded-xl flex items-center justify-center shrink-0">
+              <i data-lucide="wallet" class="w-5 h-5 text-[#6d28d9]"></i>
+            </div>
+            <div>
+              <p class="text-[13px] font-bold text-slate-800">View All Accounts</p>
+              <p class="text-[11px] text-slate-500">Manage all wallets, banks, and balances</p>
+            </div>
+          </button>
+
           <button type="button" onclick="toggleMoreDrawer(); toggleAddAccountModal();" class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-left transition-colors">
             <div class="w-10 h-10 bg-[#e0faee] rounded-xl flex items-center justify-center shrink-0">
               <i data-lucide="landmark" class="w-5 h-5 text-[#006e49]"></i>
@@ -839,28 +921,87 @@
           </div>
 
           <div class="space-y-1">
-            <label for="edit-bill-note-input" class="text-[11px] font-semibold text-slate-600">Note (Optional)</label>
-            <input id="edit-bill-note-input" type="text" placeholder="e.g. Higher usage this month" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] placeholder:text-slate-400" />
-          </div>
-
-          <!-- Apply scope (shown only for repeating bills with future unpaid occurrences) -->
-          <div id="edit-bill-scope-wrapper" class="hidden space-y-1.5 bg-slate-50 border border-slate-200 rounded-2xl p-3">
-            <label for="edit-bill-scope-select" class="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-              <i data-lucide="repeat" class="w-3.5 h-3.5 text-[#006e49]"></i> Apply changes to
-            </label>
+            <label for="edit-bill-category-select" class="text-[11px] font-semibold text-slate-600">Category</label>
             <div class="relative">
-              <select id="edit-bill-scope-select" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] pr-8">
-                <option value="single">This bill only (variable amount)</option>
-                <option value="future">This &amp; future unpaid bills</option>
+              <select id="edit-bill-category-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                <option value="bills">Bills &amp; Utilities</option>
+                <option value="rent">Rent / Mortgage</option>
+                <option value="entertainment">Internet &amp; Subscriptions</option>
+                <option value="shopping">Credit Card / Shopping</option>
+                <option value="food">Groceries &amp; Dining</option>
+                <option value="transport">Transportation</option>
+                <option value="hobbies">Other Expense</option>
               </select>
               <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
             </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label for="edit-bill-responsibility-select" class="text-[11px] font-semibold text-slate-600">Responsibility</label>
+              <div class="relative">
+                <select id="edit-bill-responsibility-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                  <option value="shared">Shared Bill</option>
+                  <option value="personal">Personal Bill</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label for="edit-bill-member-select" class="text-[11px] font-semibold text-slate-600">Assigned To</label>
+              <div class="relative">
+                <select id="edit-bill-member-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                  <option value="both">Both (Shared)</option>
+                  <option value="marco">Marco</option>
+                  <option value="chai">Chai</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <label for="edit-bill-note-input" class="text-[11px] font-semibold text-slate-600">Note (Optional)</label>
+            <input id="edit-bill-note-input" type="text" placeholder="e.g. Higher usage this month" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] placeholder:text-slate-400" />
           </div>
 
           <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-1 transition-colors">
             Save Changes
           </button>
         </form>
+      </div>
+
+      <!-- ===================== CONFIRM RECURRING BILL EDIT MODAL ===================== -->
+      <div id="confirm-edit-bill-backdrop" class="absolute inset-0 bg-slate-900/50 z-[95] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeConfirmEditBillModal()"></div>
+
+      <div id="confirm-edit-bill-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[100] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <div class="flex items-center gap-2">
+            <div class="w-7 h-7 bg-[#e0faee] rounded-full flex items-center justify-center">
+              <i data-lucide="repeat" class="w-3.5 h-3.5 text-[#006e49]"></i>
+            </div>
+            <h2 class="text-[15px] font-bold text-slate-800">Save Recurring Bill</h2>
+          </div>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="closeConfirmEditBillModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <div class="px-6 pt-2 pb-7 space-y-2.5">
+          <p id="confirm-edit-bill-desc" class="text-[12px] text-slate-500 mb-3 leading-relaxed">Do you want to save these changes only for this bill or also apply them to succeeding bills?</p>
+          <button type="button" id="confirm-edit-single-btn" onclick="applyBillEdit('single')" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-3 text-[12px] rounded-xl transition-colors">
+            Save Only for Current Bill
+          </button>
+          <button type="button" id="confirm-edit-succeeding-btn" onclick="applyBillEdit('succeeding')" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[12px] rounded-xl shadow-sm transition-colors">
+            Apply to Current &amp; Succeeding Bills
+          </button>
+          <button type="button" onclick="closeConfirmEditBillModal()" class="w-full text-slate-500 hover:text-slate-700 font-semibold py-2 text-[12px] rounded-xl transition-colors">
+            Cancel
+          </button>
+        </div>
       </div>
 
       <!-- ===================== USER SELECTION OVERLAY ===================== -->
