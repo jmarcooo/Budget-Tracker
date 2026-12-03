@@ -1,9 +1,10 @@
 // ============================================================================
-// Vault — Budget Tracker (In-Memory Financial Data, Local User Preference)
+// Vault — Budget Tracker (Real-Time Firebase Firestore + Local User Profile)
 // ============================================================================
-// NOTE: Financial data lives strictly in memory and resets on browser refresh.
-// Only the active user profile selection ('marco' | 'chai') is remembered
-// locally on the device so the user doesn't have to re-select every visit.
+// NOTE: All financial data (accounts, transactions, goals, bills, activities)
+// is synced live from Cloud Firestore via real-time onSnapshot listeners —
+// never stored or read from local storage. Only the selected user profile
+// ('marco' | 'chai') is stored locally on the device.
 
 const SELECTED_USER_STORAGE_KEY = 'vault_selected_user';
 
@@ -96,7 +97,8 @@ const BILL_FREQUENCY_META = {
 
 const ACTIVITY_PAGE_SIZE = 10;
 
-// Pure in-memory state factory (blank on load / refresh; activeUser hydrated from device)
+// View-state container hydrated strictly from real-time Firebase snapshots
+// (only activeUser is persisted locally on the device).
 function createInitialState() {
   return {
     activeUser: loadSavedUser(), // 'marco' | 'chai' | null
@@ -125,12 +127,162 @@ function createInitialState() {
     trackType: 'expense',
     activeGoalDepositId: null,
     returnToTrackAfterAddAccount: false,
-    nextId: 1,
   };
 }
 
 let state = createInitialState();
 let toastTimer = null;
+let firebaseUnsubscribe = null;
+let firebaseLoadedCollections = new Set();
+
+// ============================================================================
+// Real-Time Firebase Sync Engine
+// ============================================================================
+
+function getFirebaseClient() {
+  if (!window.VaultFirebase) {
+    throw new Error('Firebase is still initializing. Please try again in a moment.');
+  }
+  return window.VaultFirebase;
+}
+
+function updateFirebaseStatusBanner(mode, message = '') {
+  const banner = document.getElementById('firebase-status-banner');
+  const icon = document.getElementById('firebase-status-icon');
+  const text = document.getElementById('firebase-status-text');
+  const retryBtn = document.getElementById('firebase-status-retry');
+  if (!banner) return;
+
+  if (mode === 'synced') {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  banner.classList.remove('hidden');
+  if (mode === 'error') {
+    banner.className =
+      'shrink-0 px-4 py-2 text-[11px] font-semibold flex items-center justify-between gap-2 bg-[#fbe7e6] text-[#c93b32] border-b border-[#f5c2bf]';
+    if (icon) {
+      icon.setAttribute('data-lucide', 'wifi-off');
+      icon.className = 'w-3.5 h-3.5 shrink-0';
+    }
+    if (text) text.textContent = message || 'Unable to sync with Firebase.';
+    retryBtn?.classList.remove('hidden');
+  } else {
+    banner.className =
+      'shrink-0 px-4 py-2 text-[11px] font-semibold flex items-center justify-between gap-2 bg-[#eaf1fb] text-[#1c3f60] border-b border-[#d1ddf8]';
+    if (icon) {
+      icon.setAttribute('data-lucide', 'loader-2');
+      icon.className = 'w-3.5 h-3.5 animate-spin shrink-0';
+    }
+    if (text) text.textContent = message || 'Syncing live data from Firebase...';
+    retryBtn?.classList.add('hidden');
+  }
+  refreshIcons();
+}
+
+function formatFirebaseError(err) {
+  const code = err?.code || '';
+  if (code === 'permission-denied') {
+    return 'Firestore permission denied — check Security Rules in Firebase Console.';
+  }
+  if (code === 'not-found' || code === 'failed-precondition') {
+    return 'Cloud Firestore database not enabled yet in Firebase Console.';
+  }
+  if (code === 'unavailable') {
+    return 'Offline — waiting for Firebase connection...';
+  }
+  return err?.message || 'Could not sync with Firebase.';
+}
+
+async function commitFirestoreOps(operations, errorElId = null) {
+  try {
+    const fb = getFirebaseClient();
+    await fb.commitOperations(operations);
+    return true;
+  } catch (err) {
+    console.error('Firebase write failed:', err);
+    const msg = formatFirebaseError(err);
+    if (errorElId) showFormError(errorElId, msg);
+    showToast(msg);
+    return false;
+  }
+}
+
+function toTimestampMs(value) {
+  if (!value) return 0;
+  if (value instanceof Date) return value.getTime();
+  const parsed = new Date(value).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function applyRealtimeCollection(name, items) {
+  if (name === 'accounts') {
+    state.accounts = [...items].sort((a, b) => toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt));
+    if (state.selectedAccountId !== 'all' && !state.accounts.some((a) => a.id === state.selectedAccountId)) {
+      state.selectedAccountId = 'all';
+    }
+    syncAccountSelects();
+    renderSavingsDrawer();
+  } else if (name === 'transactions') {
+    state.transactions = [...items].sort((a, b) => toTimestampMs(b.date) - toTimestampMs(a.date));
+    if (isSheetOpen('settlement-modal')) {
+      renderSettlementModal();
+    }
+  } else if (name === 'goals') {
+    state.goals = [...items]
+      .map((g) => ({
+        ...g,
+        contributions: g.contributions || { marco: 0, chai: 0 },
+      }))
+      .sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt));
+    state.goalContributionsCount = state.goals.reduce((sum, g) => sum + (Number(g.depositCount) || 0), 0);
+  } else if (name === 'bills') {
+    state.bills = [...items].sort((a, b) => {
+      const dueCmp = (a.dueDate || '').localeCompare(b.dueDate || '');
+      if (dueCmp !== 0) return dueCmp;
+      return (a.occurrenceIndex || 0) - (b.occurrenceIndex || 0);
+    });
+  } else if (name === 'activities') {
+    state.activities = [...items].sort((a, b) => toTimestampMs(b.date) - toTimestampMs(a.date));
+  }
+
+  firebaseLoadedCollections.add(name);
+  if (firebaseLoadedCollections.size >= 5) {
+    updateFirebaseStatusBanner('synced');
+  }
+
+  renderCurrentPage();
+}
+
+function startFirebaseRealtimeSync() {
+  if (!window.VaultFirebase) {
+    updateFirebaseStatusBanner('connecting', 'Connecting to Firebase...');
+    return;
+  }
+
+  if (firebaseUnsubscribe) {
+    firebaseUnsubscribe();
+    firebaseUnsubscribe = null;
+  }
+
+  firebaseLoadedCollections = new Set();
+  updateFirebaseStatusBanner('connecting', 'Syncing live data from Firebase...');
+
+  firebaseUnsubscribe = window.VaultFirebase.subscribeAll({
+    onCollection: (name, items) => {
+      applyRealtimeCollection(name, items);
+    },
+    onError: (name, error) => {
+      console.error(`Firestore real-time error (${name}):`, error);
+      updateFirebaseStatusBanner('error', formatFirebaseError(error));
+    },
+  });
+}
+
+function retryFirebaseSync() {
+  startFirebaseRealtimeSync();
+}
 
 // ============================================================================
 // Active User Selection & Header Profile
@@ -215,7 +367,10 @@ function renderHeaderUser() {
 // ============================================================================
 
 function generateId(prefix) {
-  return `${prefix}_${state.nextId++}`;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
 function escapeHtml(str) {
@@ -725,7 +880,7 @@ function syncHeaderAccountsShortcut() {
   }
 }
 
-function handleCreateAccount() {
+async function handleCreateAccount() {
   const nameInput = document.getElementById('account-name-input');
   const typeSelect = document.getElementById('account-type-select');
   const ownerSelect = document.getElementById('account-owner-select');
@@ -755,19 +910,22 @@ function handleCreateAccount() {
     createdAt: new Date(),
   };
 
-  state.accounts.push(account);
-  syncAccountSelects();
-
   const actor = owner === 'marco' ? 'Marco' : owner === 'chai' ? 'Chai' : 'Both';
-  addActivity({
-    kind: 'account',
-    actor,
-    messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor === 'Both' ? 'Household' : actor)}</span> created account <span class="font-semibold">${escapeHtml(name)}</span> with <span class="font-bold text-[#00895c]">${formatCurrency(rawBalance)}</span>.`,
-    meta: `${ACCOUNT_TYPE_LABELS[type] || type}`,
-    icon: 'landmark',
-    iconBg: '#e0faee',
-    iconColor: '#006e49',
-  });
+  const ops = [
+    { type: 'set', collection: 'accounts', id: account.id, data: account },
+    buildActivityOp({
+      kind: 'account',
+      actor,
+      messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor === 'Both' ? 'Household' : actor)}</span> created account <span class="font-semibold">${escapeHtml(name)}</span> with <span class="font-bold text-[#00895c]">${formatCurrency(rawBalance)}</span>.`,
+      meta: `${ACCOUNT_TYPE_LABELS[type] || type}`,
+      icon: 'landmark',
+      iconBg: '#e0faee',
+      iconColor: '#006e49',
+    }),
+  ];
+
+  const ok = await commitFirestoreOps(ops, 'add-account-error');
+  if (!ok) return;
 
   // Reset form
   if (nameInput) nameInput.value = '';
@@ -779,9 +937,6 @@ function handleCreateAccount() {
   const reopenTrack = state.returnToTrackAfterAddAccount;
   state.returnToTrackAfterAddAccount = false;
   closeSheet('add-account-modal', 'add-account-modal-backdrop');
-
-  renderSavingsDrawer();
-  renderCurrentPage();
   showToast(`Account "${name}" added`);
 
   if (reopenTrack) {
@@ -801,29 +956,30 @@ function selectAccount(accountId) {
   closeSheet('savings-drawer', 'savings-drawer-backdrop');
 }
 
-function deleteAccount(accountId, evt) {
+async function deleteAccount(accountId, evt) {
   if (evt) evt.stopPropagation();
   const acc = getAccountById(accountId);
   if (!acc) return;
 
-  state.accounts = state.accounts.filter((a) => a.id !== accountId);
+  const ops = [
+    { type: 'delete', collection: 'accounts', id: accountId },
+    buildActivityOp({
+      kind: 'account',
+      actor: 'System',
+      messageHtml: `Removed account <span class="font-semibold">${escapeHtml(acc.name)}</span>.`,
+      meta: 'Account deleted',
+      icon: 'trash-2',
+      iconBg: '#fbe7e6',
+      iconColor: '#c93b32',
+    }),
+  ];
+
+  const ok = await commitFirestoreOps(ops);
+  if (!ok) return;
+
   if (state.selectedAccountId === accountId) {
     state.selectedAccountId = 'all';
   }
-  syncAccountSelects();
-
-  addActivity({
-    kind: 'account',
-    actor: 'System',
-    messageHtml: `Removed account <span class="font-semibold">${escapeHtml(acc.name)}</span>.`,
-    meta: 'Account deleted',
-    icon: 'trash-2',
-    iconBg: '#fbe7e6',
-    iconColor: '#c93b32',
-  });
-
-  renderSavingsDrawer();
-  renderCurrentPage();
   showToast(`Removed "${acc.name}"`);
 }
 
@@ -852,7 +1008,7 @@ function closeEditAccountModal() {
   closeSheet('edit-account-modal', 'edit-account-modal-backdrop');
 }
 
-function handleSaveAccountEdit() {
+async function handleSaveAccountEdit() {
   const acc = getAccountById(state.activeEditAccountId);
   if (!acc) return;
 
@@ -876,34 +1032,46 @@ function handleSaveAccountEdit() {
   }
 
   const oldBalance = acc.balance;
-  acc.name = name;
-  acc.type = type;
-  acc.owner = owner;
-  acc.balance = balance;
+  const ops = [
+    {
+      type: 'update',
+      collection: 'accounts',
+      id: acc.id,
+      data: { name, type, owner, balance },
+    },
+  ];
 
-  // Keep existing transaction display names in sync
-  state.transactions.forEach((tx) => {
-    if (tx.accountId === acc.id) tx.accountName = name;
-    if (tx.toAccountId === acc.id) tx.toAccountName = name;
-  });
-
-  if (Math.abs(balance - oldBalance) > 0.001) {
-    addActivity({
-      kind: 'account',
-      actor: getMemberLabel(state.activeUser || owner),
-      messageHtml: `Adjusted <span class="font-semibold">${escapeHtml(name)}</span> balance to <span class="font-bold text-[#00895c]">${formatCurrency(balance)}</span>.`,
-      meta: ACCOUNT_TYPE_LABELS[type] || type,
-      icon: 'landmark',
-      iconBg: '#e0faee',
-      iconColor: '#006e49',
+  // Keep existing transaction display names in sync in Firestore
+  if (name !== acc.name) {
+    state.transactions.forEach((tx) => {
+      const txUpdate = {};
+      if (tx.accountId === acc.id) txUpdate.accountName = name;
+      if (tx.toAccountId === acc.id) txUpdate.toAccountName = name;
+      if (Object.keys(txUpdate).length > 0) {
+        ops.push({ type: 'update', collection: 'transactions', id: tx.id, data: txUpdate });
+      }
     });
   }
 
+  if (Math.abs(balance - oldBalance) > 0.001) {
+    ops.push(
+      buildActivityOp({
+        kind: 'account',
+        actor: getMemberLabel(state.activeUser || owner),
+        messageHtml: `Adjusted <span class="font-semibold">${escapeHtml(name)}</span> balance to <span class="font-bold text-[#00895c]">${formatCurrency(balance)}</span>.`,
+        meta: ACCOUNT_TYPE_LABELS[type] || type,
+        icon: 'landmark',
+        iconBg: '#e0faee',
+        iconColor: '#006e49',
+      })
+    );
+  }
+
+  const ok = await commitFirestoreOps(ops, 'edit-account-error');
+  if (!ok) return;
+
   showFormError('edit-account-error', '');
-  syncAccountSelects();
   closeEditAccountModal();
-  renderSavingsDrawer();
-  renderCurrentPage();
   showToast(`Updated "${name}"`);
 }
 
@@ -1052,7 +1220,7 @@ function setTrackType(type) {
   }
 }
 
-function handleSaveTransaction() {
+async function handleSaveTransaction() {
   const amountInput = document.getElementById('track-amount-input');
   const accountSelect = document.getElementById('track-account-select');
   const memberSelect = document.getElementById('track-member-select');
@@ -1084,19 +1252,13 @@ function handleSaveTransaction() {
     return;
   }
 
+  const fb = getFirebaseClient();
   const catMeta = CATEGORY_META[category] || {
     label: category,
     icon: state.trackType === 'expense' ? 'receipt' : 'arrow-down-left',
     bg: '#f0f4fb',
     color: '#294c6f',
   };
-
-  // Update account balance
-  if (state.trackType === 'income') {
-    account.balance += amount;
-  } else {
-    account.balance -= amount;
-  }
 
   const tx = {
     id: generateId('tx'),
@@ -1114,71 +1276,88 @@ function handleSaveTransaction() {
     date: new Date(),
   };
 
-  state.transactions.unshift(tx);
-
   const actor = getMemberLabel(member);
   const displayTitle = note || catMeta.label;
-  if (tx.type === 'expense') {
-    const scopeWord = responsibility === 'shared' ? 'shared' : 'personal';
-    addActivity({
-      kind: 'expense',
-      txId: tx.id,
-      actor,
-      messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> logged a <span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span> ${scopeWord} expense for <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`,
-      meta: account.name + (frequency !== 'oneoff' ? ` • ${frequency}` : ''),
-      icon: catMeta.icon,
-      iconBg: catMeta.bg,
-      iconColor: catMeta.color,
-    });
-  } else {
-    addActivity({
-      kind: 'income',
-      txId: tx.id,
-      actor,
-      messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> recorded <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> income from <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`,
-      meta: account.name + (frequency !== 'oneoff' ? ` • ${frequency}` : ''),
-      icon: catMeta.icon,
-      iconBg: catMeta.bg,
-      iconColor: catMeta.color,
-    });
-  }
+  const activityOp =
+    tx.type === 'expense'
+      ? buildActivityOp({
+          kind: 'expense',
+          txId: tx.id,
+          actor,
+          messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> logged a <span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span> ${responsibility === 'shared' ? 'shared' : 'personal'} expense for <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`,
+          meta: account.name + (frequency !== 'oneoff' ? ` • ${frequency}` : ''),
+          icon: catMeta.icon,
+          iconBg: catMeta.bg,
+          iconColor: catMeta.color,
+        })
+      : buildActivityOp({
+          kind: 'income',
+          txId: tx.id,
+          actor,
+          messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> recorded <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> income from <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`,
+          meta: account.name + (frequency !== 'oneoff' ? ` • ${frequency}` : ''),
+          icon: catMeta.icon,
+          iconBg: catMeta.bg,
+          iconColor: catMeta.color,
+        });
+
+  const delta = state.trackType === 'income' ? amount : -amount;
+  const ops = [
+    {
+      type: 'update',
+      collection: 'accounts',
+      id: account.id,
+      data: { balance: fb.increment(delta) },
+    },
+    { type: 'set', collection: 'transactions', id: tx.id, data: tx },
+    activityOp,
+  ];
+
+  const ok = await commitFirestoreOps(ops, 'track-error');
+  if (!ok) return;
 
   // Reset form
   if (amountInput) amountInput.value = '';
   if (noteInput) noteInput.value = '';
   showFormError('track-error', '');
-  syncAccountSelects();
   closeSheet('track-modal', 'track-modal-backdrop');
-  renderCurrentPage();
   showToast(tx.type === 'income' ? `Income ${formatCurrency(amount)} added` : `Expense ${formatCurrency(amount)} logged`);
 }
 
-function deleteTransaction(txId) {
-  const idx = state.transactions.findIndex((t) => t.id === txId);
-  if (idx === -1) return;
-  const tx = state.transactions[idx];
+async function deleteTransaction(txId) {
+  const tx = state.transactions.find((t) => t.id === txId);
+  if (!tx) return;
+
+  const fb = getFirebaseClient();
+  const ops = [];
 
   // Reverse account balance impact if account still exists
   const acc = getAccountById(tx.accountId);
   if (acc) {
-    if (tx.type === 'income') acc.balance -= tx.amount;
-    else if (tx.type === 'expense') acc.balance += tx.amount;
-    else if (tx.type === 'transfer') {
-      acc.balance += tx.amount;
+    if (tx.type === 'income') {
+      ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(-tx.amount) } });
+    } else if (tx.type === 'expense') {
+      ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(tx.amount) } });
+    } else if (tx.type === 'transfer') {
+      ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(tx.amount) } });
       const toAcc = getAccountById(tx.toAccountId);
-      if (toAcc) toAcc.balance -= tx.amount;
+      if (toAcc) {
+        ops.push({ type: 'update', collection: 'accounts', id: toAcc.id, data: { balance: fb.increment(-tx.amount) } });
+      }
     }
   }
 
-  state.transactions.splice(idx, 1);
-  state.activities = state.activities.filter((a) => a.txId !== txId);
+  ops.push({ type: 'delete', collection: 'transactions', id: txId });
+  state.activities
+    .filter((a) => a.txId === txId)
+    .forEach((a) => ops.push({ type: 'delete', collection: 'activities', id: a.id }));
 
-  syncAccountSelects();
-  renderCurrentPage();
+  const ok = await commitFirestoreOps(ops);
+  if (!ok) return;
   showToast('Transaction removed');
 }
 
-function handleTransfer() {
+async function handleTransfer() {
   const fromId = document.getElementById('transfer-from-select')?.value;
   const toId = document.getElementById('transfer-to-select')?.value;
   const amountInput = document.getElementById('transfer-amount-input');
@@ -1204,9 +1383,7 @@ function handleTransfer() {
   const toAcc = getAccountById(toId);
   if (!fromAcc || !toAcc) return;
 
-  fromAcc.balance -= amount;
-  toAcc.balance += amount;
-
+  const fb = getFirebaseClient();
   const tx = {
     id: generateId('tx'),
     type: 'transfer',
@@ -1223,25 +1400,29 @@ function handleTransfer() {
     date: new Date(),
   };
 
-  state.transactions.unshift(tx);
+  const ops = [
+    { type: 'update', collection: 'accounts', id: fromAcc.id, data: { balance: fb.increment(-amount) } },
+    { type: 'update', collection: 'accounts', id: toAcc.id, data: { balance: fb.increment(amount) } },
+    { type: 'set', collection: 'transactions', id: tx.id, data: tx },
+    buildActivityOp({
+      kind: 'account',
+      txId: tx.id,
+      actor: 'Both',
+      messageHtml: `Transferred <span class="font-bold text-[#1c3f60]">${formatCurrency(amount)}</span> from <span class="font-semibold">${escapeHtml(fromAcc.name)}</span> to <span class="font-semibold">${escapeHtml(toAcc.name)}</span>.`,
+      meta: note || 'Account Transfer',
+      icon: 'repeat',
+      iconBg: '#d1ddf8',
+      iconColor: '#294c6f',
+    }),
+  ];
 
-  addActivity({
-    kind: 'account',
-    txId: tx.id,
-    actor: 'Both',
-    messageHtml: `Transferred <span class="font-bold text-[#1c3f60]">${formatCurrency(amount)}</span> from <span class="font-semibold">${escapeHtml(fromAcc.name)}</span> to <span class="font-semibold">${escapeHtml(toAcc.name)}</span>.`,
-    meta: note || 'Account Transfer',
-    icon: 'repeat',
-    iconBg: '#d1ddf8',
-    iconColor: '#294c6f',
-  });
+  const ok = await commitFirestoreOps(ops, 'transfer-error');
+  if (!ok) return;
 
   if (amountInput) amountInput.value = '';
   if (noteInput) noteInput.value = '';
   showFormError('transfer-error', '');
-  syncAccountSelects();
   closeSheet('transfer-modal', 'transfer-modal-backdrop');
-  renderCurrentPage();
   showToast(`Transferred ${formatCurrency(amount)}`);
 }
 
@@ -1272,7 +1453,7 @@ function computeSettlement() {
   };
 }
 
-function handleSettleUp() {
+async function handleSettleUp() {
   const settlement = computeSettlement();
   if (settlement.amount < 0.01) {
     showToast('Already settled up!');
@@ -1282,21 +1463,27 @@ function handleSettleUp() {
   const payer = settlement.net > 0 ? 'Marco' : 'Chai';
   const receiver = settlement.net > 0 ? 'Chai' : 'Marco';
 
-  settlement.items.forEach((tx) => {
-    tx.settled = true;
-  });
+  const ops = settlement.items.map((tx) => ({
+    type: 'update',
+    collection: 'transactions',
+    id: tx.id,
+    data: { settled: true },
+  }));
 
-  addActivity({
-    kind: 'expense',
-    actor: payer,
-    messageHtml: `<span class="font-bold text-slate-800">${payer}</span> settled <span class="font-bold text-[#00895c]">${formatCurrency(settlement.amount)}</span> with <span class="font-bold text-slate-800">${receiver}</span>.`,
-    meta: 'Shared Balance Settled',
-    icon: 'check-circle-2',
-    iconBg: '#e0faee',
-    iconColor: '#006e49',
-  });
+  ops.push(
+    buildActivityOp({
+      kind: 'expense',
+      actor: payer,
+      messageHtml: `<span class="font-bold text-slate-800">${payer}</span> settled <span class="font-bold text-[#00895c]">${formatCurrency(settlement.amount)}</span> with <span class="font-bold text-slate-800">${receiver}</span>.`,
+      meta: 'Shared Balance Settled',
+      icon: 'check-circle-2',
+      iconBg: '#e0faee',
+      iconColor: '#006e49',
+    })
+  );
 
-  renderCurrentPage();
+  const ok = await commitFirestoreOps(ops);
+  if (!ok) return;
   showToast(`Settled ${formatCurrency(settlement.amount)}`);
 }
 
@@ -1348,7 +1535,7 @@ function renderSettlementModal() {
 // Goals Management
 // ============================================================================
 
-function handleCreateGoal() {
+async function handleCreateGoal() {
   const nameInput = document.getElementById('goal-name-input');
   const descInput = document.getElementById('goal-desc-input');
   const targetInput = document.getElementById('goal-target-input');
@@ -1384,6 +1571,7 @@ function handleCreateGoal() {
     description: description || (isJoint ? 'Shared savings milestone' : 'Personal savings target'),
     targetAmount,
     savedAmount: 0,
+    depositCount: 0,
     monthlyPace,
     priority,
     isJoint,
@@ -1392,17 +1580,21 @@ function handleCreateGoal() {
     createdAt: new Date(),
   };
 
-  state.goals.unshift(goal);
+  const ops = [
+    { type: 'set', collection: 'goals', id: goal.id, data: goal },
+    buildActivityOp({
+      kind: 'goal',
+      actor: isJoint ? 'Both' : getMemberLabel(state.activeUser || 'marco'),
+      messageHtml: `Created ${isJoint ? 'joint' : 'personal'} goal <span class="font-bold text-[#1c3f60]">${escapeHtml(name)}</span> with a target of <span class="font-bold text-[#00895c]">${formatCurrency(targetAmount, false)}</span>.`,
+      meta: PRIORITY_LABELS[priority]?.text || priority,
+      icon,
+      iconBg: GOAL_ICON_THEMES[icon]?.bg || '#e0faee',
+      iconColor: GOAL_ICON_THEMES[icon]?.color || '#006e49',
+    }),
+  ];
 
-  addActivity({
-    kind: 'goal',
-    actor: isJoint ? 'Both' : getMemberLabel(state.activeUser || 'marco'),
-    messageHtml: `Created ${isJoint ? 'joint' : 'personal'} goal <span class="font-bold text-[#1c3f60]">${escapeHtml(name)}</span> with a target of <span class="font-bold text-[#00895c]">${formatCurrency(targetAmount, false)}</span>.`,
-    meta: PRIORITY_LABELS[priority]?.text || priority,
-    icon,
-    iconBg: GOAL_ICON_THEMES[icon]?.bg || '#e0faee',
-    iconColor: GOAL_ICON_THEMES[icon]?.color || '#006e49',
-  });
+  const ok = await commitFirestoreOps(ops, 'new-goal-error');
+  if (!ok) return;
 
   // Reset form
   if (nameInput) nameInput.value = '';
@@ -1412,11 +1604,10 @@ function handleCreateGoal() {
   showFormError('new-goal-error', '');
 
   closeSheet('new-goal-modal', 'new-goal-modal-backdrop');
-  renderCurrentPage();
   showToast(`Goal "${name}" created`);
 }
 
-function handleGoalDeposit() {
+async function handleGoalDeposit() {
   const goal = state.goals.find((g) => g.id === state.activeGoalDepositId);
   if (!goal) return;
 
@@ -1433,55 +1624,63 @@ function handleGoalDeposit() {
     return;
   }
 
+  const fb = getFirebaseClient();
+  const ops = [];
   let sourceLabel = 'External Cash';
+
   if (accountId) {
     const acc = getAccountById(accountId);
     if (acc) {
-      acc.balance -= amount;
+      ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(-amount) } });
       sourceLabel = acc.name;
     }
   }
 
-  goal.savedAmount += amount;
-  state.goalContributionsCount += 1;
-
+  const goalUpdate = {
+    savedAmount: fb.increment(amount),
+    depositCount: fb.increment(1),
+  };
   if (contributor === 'marco') {
-    goal.contributions.marco += amount;
+    goalUpdate['contributions.marco'] = fb.increment(amount);
   } else if (contributor === 'chai') {
-    goal.contributions.chai += amount;
+    goalUpdate['contributions.chai'] = fb.increment(amount);
   } else {
-    goal.contributions.marco += amount / 2;
-    goal.contributions.chai += amount / 2;
+    goalUpdate['contributions.marco'] = fb.increment(amount / 2);
+    goalUpdate['contributions.chai'] = fb.increment(amount / 2);
   }
+  ops.push({ type: 'update', collection: 'goals', id: goal.id, data: goalUpdate });
 
   const actor = contributor === 'marco' ? 'Marco' : contributor === 'chai' ? 'Chai' : 'Both';
-  addActivity({
-    kind: 'goal',
-    actor,
-    messageHtml: `<span class="font-bold text-slate-800">${actor === 'Both' ? 'Marco & Chai' : actor}</span> deposited <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> to <span class="font-bold text-[#1c3f60]">${escapeHtml(goal.name)}</span>.`,
-    meta: sourceLabel,
-    icon: goal.icon,
-    iconBg: GOAL_ICON_THEMES[goal.icon]?.bg || '#d1ddf8',
-    iconColor: GOAL_ICON_THEMES[goal.icon]?.color || '#4a5a7b',
-  });
+  ops.push(
+    buildActivityOp({
+      kind: 'goal',
+      actor,
+      messageHtml: `<span class="font-bold text-slate-800">${actor === 'Both' ? 'Marco & Chai' : actor}</span> deposited <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> to <span class="font-bold text-[#1c3f60]">${escapeHtml(goal.name)}</span>.`,
+      meta: sourceLabel,
+      icon: goal.icon,
+      iconBg: GOAL_ICON_THEMES[goal.icon]?.bg || '#d1ddf8',
+      iconColor: GOAL_ICON_THEMES[goal.icon]?.color || '#4a5a7b',
+    })
+  );
+
+  const ok = await commitFirestoreOps(ops, 'goal-deposit-error');
+  if (!ok) return;
 
   showFormError('goal-deposit-error', '');
-  syncAccountSelects();
   closeGoalDepositModal();
-  renderCurrentPage();
 
-  if (goal.savedAmount >= goal.targetAmount) {
+  if (goal.savedAmount + amount >= goal.targetAmount) {
     showToast(`Goal "${goal.name}" reached 100%!`);
   } else {
     showToast(`Deposited ${formatCurrency(amount)} to ${goal.name}`);
   }
 }
 
-function deleteGoal(goalId) {
+async function deleteGoal(goalId) {
   const goal = state.goals.find((g) => g.id === goalId);
   if (!goal) return;
-  state.goals = state.goals.filter((g) => g.id !== goalId);
-  renderCurrentPage();
+  const ok = await commitFirestoreOps([{ type: 'delete', collection: 'goals', id: goalId }]);
+  if (!ok) return;
   showToast(`Deleted goal "${goal.name}"`);
 }
 
@@ -1494,8 +1693,8 @@ function setGoalFilter(filter) {
 // Activity Trail Helper
 // ============================================================================
 
-function addActivity({ kind, txId = null, actor, messageHtml, meta, icon, iconBg, iconColor }) {
-  state.activities.unshift({
+function buildActivityOp({ kind, txId = null, actor, messageHtml, meta, icon, iconBg, iconColor }) {
+  const doc = {
     id: generateId('act'),
     kind,
     txId,
@@ -1506,7 +1705,8 @@ function addActivity({ kind, txId = null, actor, messageHtml, meta, icon, iconBg
     iconBg,
     iconColor,
     date: new Date(),
-  });
+  };
+  return { type: 'set', collection: 'activities', id: doc.id, data: doc };
 }
 
 function setActivityFilter(filter) {
@@ -1602,7 +1802,7 @@ function generateBillDueDates(startDateStr, frequency, customCount = null) {
   return dates;
 }
 
-function handleCreateBill() {
+async function handleCreateBill() {
   const nameInput = document.getElementById('bill-name-input');
   const amountInput = document.getElementById('bill-amount-input');
   const dueInput = document.getElementById('bill-due-input');
@@ -1648,8 +1848,8 @@ function handleCreateBill() {
   const seriesId = freqMeta.repeating && dueDates.length > 1 ? generateId('series') : null;
   const createdAt = new Date();
 
-  dueDates.forEach((occurrenceDate, idx) => {
-    state.bills.push({
+  const ops = dueDates.map((occurrenceDate, idx) => {
+    const billDoc = {
       id: generateId('bill'),
       seriesId,
       occurrenceIndex: idx + 1,
@@ -1669,7 +1869,8 @@ function handleCreateBill() {
       paidAccountName: null,
       paidTxId: null,
       createdAt,
-    });
+    };
+    return { type: 'set', collection: 'bills', id: billDoc.id, data: billDoc };
   });
 
   const scheduleSummary =
@@ -1677,15 +1878,20 @@ function handleCreateBill() {
       ? `${freqMeta.label} • ${dueDates.length} occurrences (${formatShortDate(dueDates[0])} – ${formatShortDate(dueDates[dueDates.length - 1])})`
       : formatDueDateLabel(dueDate);
 
-  addActivity({
-    kind: 'expense',
-    actor: getMemberLabel(state.activeUser || member),
-    messageHtml: `Scheduled ${freqMeta.repeating ? `${freqMeta.label.toLowerCase()} ` : ''}${responsibility} bill <span class="font-semibold">${escapeHtml(name)}</span> for <span class="font-bold text-slate-800">${formatCurrency(amount)}</span>.`,
-    meta: scheduleSummary,
-    icon: catMeta.icon,
-    iconBg: catMeta.bg,
-    iconColor: catMeta.color,
-  });
+  ops.push(
+    buildActivityOp({
+      kind: 'expense',
+      actor: getMemberLabel(state.activeUser || member),
+      messageHtml: `Scheduled ${freqMeta.repeating ? `${freqMeta.label.toLowerCase()} ` : ''}${responsibility} bill <span class="font-semibold">${escapeHtml(name)}</span> for <span class="font-bold text-slate-800">${formatCurrency(amount)}</span>.`,
+      meta: scheduleSummary,
+      icon: catMeta.icon,
+      iconBg: catMeta.bg,
+      iconColor: catMeta.color,
+    })
+  );
+
+  const ok = await commitFirestoreOps(ops, 'add-bill-error');
+  if (!ok) return;
 
   if (nameInput) nameInput.value = '';
   if (amountInput) amountInput.value = '';
@@ -1694,7 +1900,6 @@ function handleCreateBill() {
   showFormError('add-bill-error', '');
 
   closeSheet('add-bill-modal', 'add-bill-modal-backdrop');
-  renderCurrentPage();
   showToast(
     freqMeta.repeating && dueDates.length > 1
       ? `Added "${name}" (${dueDates.length} ${freqMeta.label.toLowerCase()} bills)`
@@ -1702,34 +1907,49 @@ function handleCreateBill() {
   );
 }
 
-function syncEditedBillRecord(targetBill, editData, updateDueDate) {
+function collectEditedBillOps(targetBill, editData, updateDueDate, ops, accountDeltas) {
   const catMeta = CATEGORY_META[editData.category] || CATEGORY_META.bills;
-  targetBill.name = editData.name;
-  targetBill.amount = editData.amount;
-  if (updateDueDate) targetBill.dueDate = editData.dueDate;
-  targetBill.category = editData.category;
-  targetBill.responsibility = editData.responsibility;
-  targetBill.member = editData.member;
-  targetBill.note = editData.note;
+  const billUpdate = {
+    name: editData.name,
+    amount: editData.amount,
+    category: editData.category,
+    responsibility: editData.responsibility,
+    member: editData.member,
+    note: editData.note,
+  };
+  if (updateDueDate) billUpdate.dueDate = editData.dueDate;
 
   if (targetBill.paid && targetBill.paidTxId) {
     const oldPaid = targetBill.paidAmount ?? targetBill.amount;
     const diff = editData.amount - oldPaid;
-    targetBill.paidAmount = editData.amount;
+    billUpdate.paidAmount = editData.amount;
 
     const tx = state.transactions.find((t) => t.id === targetBill.paidTxId);
     if (tx) {
-      if (tx.accountId && Math.abs(diff) > 0.0001) {
-        const acc = getAccountById(tx.accountId);
-        if (acc) acc.balance -= diff;
+      if (tx.accountId && Math.abs(diff) > 0.0001 && getAccountById(tx.accountId)) {
+        accountDeltas[tx.accountId] = (accountDeltas[tx.accountId] || 0) - diff;
       }
-      tx.amount = editData.amount;
-      tx.note = editData.name;
-      tx.category = editData.category;
-      tx.categoryLabel = catMeta.label;
-      tx.responsibility = editData.responsibility;
+      ops.push({
+        type: 'update',
+        collection: 'transactions',
+        id: tx.id,
+        data: {
+          amount: editData.amount,
+          note: editData.name,
+          category: editData.category,
+          categoryLabel: catMeta.label,
+          responsibility: editData.responsibility,
+        },
+      });
     }
   }
+
+  ops.push({
+    type: 'update',
+    collection: 'bills',
+    id: targetBill.id,
+    data: billUpdate,
+  });
 }
 
 function handleSaveBillEdit() {
@@ -1789,7 +2009,7 @@ function handleSaveBillEdit() {
   applyBillEdit('single');
 }
 
-function applyBillEdit(scope) {
+async function applyBillEdit(scope) {
   const editData = state.pendingBillEdit;
   if (!editData) {
     closeConfirmEditBillModal();
@@ -1803,22 +2023,33 @@ function applyBillEdit(scope) {
     return;
   }
 
-  syncEditedBillRecord(bill, editData, true);
+  const fb = getFirebaseClient();
+  const ops = [];
+  const accountDeltas = {};
+
+  collectEditedBillOps(bill, editData, true, ops, accountDeltas);
 
   let updatedCount = 1;
   if (scope === 'succeeding' && bill.seriesId) {
     state.bills.forEach((b) => {
       if (b.id !== bill.id && b.seriesId === bill.seriesId && (b.dueDate || '') > editData.originalDueDate) {
-        syncEditedBillRecord(b, editData, false);
+        collectEditedBillOps(b, editData, false, ops, accountDeltas);
         updatedCount += 1;
       }
     });
   }
 
-  syncAccountSelects();
+  Object.entries(accountDeltas).forEach(([accId, delta]) => {
+    if (Math.abs(delta) > 0.0001) {
+      ops.push({ type: 'update', collection: 'accounts', id: accId, data: { balance: fb.increment(delta) } });
+    }
+  });
+
+  const ok = await commitFirestoreOps(ops, 'edit-bill-error');
+  if (!ok) return;
+
   closeConfirmEditBillModal();
   closeEditBillModal();
-  renderCurrentPage();
   showToast(
     updatedCount > 1
       ? `Applied changes to ${updatedCount} bills`
@@ -1826,7 +2057,7 @@ function applyBillEdit(scope) {
   );
 }
 
-function handlePayBill() {
+async function handlePayBill() {
   const bill = state.bills.find((b) => b.id === state.activePayBillId);
   if (!bill) return;
 
@@ -1843,16 +2074,20 @@ function handlePayBill() {
     return;
   }
 
+  const fb = getFirebaseClient();
   const catMeta = CATEGORY_META[bill.category] || CATEGORY_META.bills;
+  const ops = [];
   let accountName = 'External / Cash';
+
   if (accountId) {
     const acc = getAccountById(accountId);
     if (acc) {
-      acc.balance -= amount;
+      ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(-amount) } });
       accountName = acc.name;
     }
   }
 
+  const paidAt = new Date();
   // Record as an expense transaction so Dashboard, Analytics & Settlement stay in sync
   const tx = {
     id: generateId('tx'),
@@ -1868,66 +2103,86 @@ function handlePayBill() {
     note: bill.name,
     billId: bill.id,
     settled: false,
-    date: new Date(),
+    date: paidAt,
   };
-  state.transactions.unshift(tx);
 
-  bill.paid = true;
-  bill.paidAt = new Date();
-  bill.paidAmount = amount;
-  bill.paidBy = member;
-  bill.paidAccountName = accountName;
-  bill.paidTxId = tx.id;
-
-  const actor = getMemberLabel(member);
-  addActivity({
-    kind: 'expense',
-    txId: tx.id,
-    actor,
-    messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> paid bill <span class="font-semibold">${escapeHtml(bill.name)}</span> (<span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span>).`,
-    meta: accountName,
-    icon: 'check-circle-2',
-    iconBg: '#e0faee',
-    iconColor: '#006e49',
+  ops.push({ type: 'set', collection: 'transactions', id: tx.id, data: tx });
+  ops.push({
+    type: 'update',
+    collection: 'bills',
+    id: bill.id,
+    data: {
+      paid: true,
+      paidAt,
+      paidAmount: amount,
+      paidBy: member,
+      paidAccountName: accountName,
+      paidTxId: tx.id,
+    },
   });
 
+  const actor = getMemberLabel(member);
+  ops.push(
+    buildActivityOp({
+      kind: 'expense',
+      txId: tx.id,
+      actor,
+      messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> paid bill <span class="font-semibold">${escapeHtml(bill.name)}</span> (<span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span>).`,
+      meta: accountName,
+      icon: 'check-circle-2',
+      iconBg: '#e0faee',
+      iconColor: '#006e49',
+    })
+  );
+
+  const ok = await commitFirestoreOps(ops, 'pay-bill-error');
+  if (!ok) return;
+
   showFormError('pay-bill-error', '');
-  syncAccountSelects();
   closePayBillModal();
-  renderCurrentPage();
   showToast(`Paid ${bill.name} (${formatCurrency(amount)})`);
 }
 
-function undoBillPayment(billId) {
+async function undoBillPayment(billId) {
   const bill = state.bills.find((b) => b.id === billId);
   if (!bill || !bill.paid) return;
 
+  const fb = getFirebaseClient();
+  const ops = [];
+
   if (bill.paidTxId) {
-    const txIdx = state.transactions.findIndex((t) => t.id === bill.paidTxId);
-    if (txIdx !== -1) {
-      const tx = state.transactions[txIdx];
-      if (tx.accountId) {
-        const acc = getAccountById(tx.accountId);
-        if (acc) acc.balance += tx.amount;
+    const tx = state.transactions.find((t) => t.id === bill.paidTxId);
+    if (tx) {
+      if (tx.accountId && getAccountById(tx.accountId)) {
+        ops.push({ type: 'update', collection: 'accounts', id: tx.accountId, data: { balance: fb.increment(tx.amount) } });
       }
-      state.transactions.splice(txIdx, 1);
+      ops.push({ type: 'delete', collection: 'transactions', id: tx.id });
     }
-    state.activities = state.activities.filter((a) => a.txId !== bill.paidTxId);
+    state.activities
+      .filter((a) => a.txId === bill.paidTxId)
+      .forEach((a) => ops.push({ type: 'delete', collection: 'activities', id: a.id }));
   }
 
-  bill.paid = false;
-  bill.paidAt = null;
-  bill.paidAmount = null;
-  bill.paidBy = null;
-  bill.paidAccountName = null;
-  bill.paidTxId = null;
+  ops.push({
+    type: 'update',
+    collection: 'bills',
+    id: bill.id,
+    data: {
+      paid: false,
+      paidAt: null,
+      paidAmount: null,
+      paidBy: null,
+      paidAccountName: null,
+      paidTxId: null,
+    },
+  });
 
-  syncAccountSelects();
-  renderCurrentPage();
+  const ok = await commitFirestoreOps(ops);
+  if (!ok) return;
   showToast(`Marked "${bill.name}" as unpaid`);
 }
 
-function deleteBill(billId) {
+async function deleteBill(billId) {
   const bill = state.bills.find((b) => b.id === billId);
   if (!bill) return;
 
@@ -1941,34 +2196,33 @@ function deleteBill(billId) {
     }
   }
 
-  state.bills = state.bills.filter((b) => b.id !== billId);
-  renderCurrentPage();
+  const ok = await commitFirestoreOps([{ type: 'delete', collection: 'bills', id: billId }]);
+  if (!ok) return;
   showToast(`Deleted "${bill.name}"`);
 }
 
-function confirmDeleteBill(mode) {
+async function confirmDeleteBill(mode) {
   const bill = state.bills.find((b) => b.id === state.activeDeleteBillId);
   if (!bill) {
     closeDeleteBillModal();
     return;
   }
 
-  let removedCount = 1;
+  let targets = [bill];
   if (mode === 'future' && bill.seriesId) {
-    const before = state.bills.length;
-    state.bills = state.bills.filter(
-      (b) => !(b.seriesId === bill.seriesId && (b.dueDate || '') >= (bill.dueDate || ''))
+    targets = state.bills.filter(
+      (b) => b.seriesId === bill.seriesId && (b.dueDate || '') >= (bill.dueDate || '')
     );
-    removedCount = before - state.bills.length;
-  } else {
-    state.bills = state.bills.filter((b) => b.id !== bill.id);
   }
 
+  const ops = targets.map((b) => ({ type: 'delete', collection: 'bills', id: b.id }));
+  const ok = await commitFirestoreOps(ops);
+  if (!ok) return;
+
   closeDeleteBillModal();
-  renderCurrentPage();
   showToast(
-    removedCount > 1
-      ? `Deleted ${removedCount} occurrences of "${bill.name}"`
+    targets.length > 1
+      ? `Deleted ${targets.length} occurrences of "${bill.name}"`
       : `Deleted "${bill.name}"`
   );
 }
@@ -2004,25 +2258,26 @@ function setSpendingScope(scope) {
 }
 
 // ============================================================================
-// Reset Session Data
+// Clear All Cloud Data (Preserves Local User Selection)
 // ============================================================================
 
-function resetSessionData() {
-  const currentPage = state.currentPage;
-  const previousUser = state.activeUser;
-  state = createInitialState();
-  state.activeUser = loadSavedUser() || previousUser;
-  state.currentPage = currentPage;
-  setTrackType('expense');
-  syncAccountSelects();
-  renderHeaderUser();
-  renderSavingsDrawer();
-  closeSheet('more-drawer', 'more-drawer-backdrop');
-  renderCurrentPage();
-  if (!state.activeUser) {
-    openUserPicker(false);
+async function resetSessionData() {
+  const confirmed = window.confirm(
+    'Clear all accounts, transactions, goals, bills, and activity from Firebase? This will update all synced devices.'
+  );
+  if (!confirmed) return;
+
+  try {
+    const fb = getFirebaseClient();
+    await fb.clearAllCollections();
+    state.selectedAccountId = 'all';
+    setTrackType('expense');
+    closeSheet('more-drawer', 'more-drawer-backdrop');
+    showToast('All cloud data cleared');
+  } catch (err) {
+    console.error('Failed to clear Firebase data:', err);
+    showToast(formatFirebaseError(err));
   }
-  showToast('Session data cleared');
 }
 
 // ============================================================================
@@ -3411,8 +3666,16 @@ window.addEventListener('DOMContentLoaded', () => {
     loadPage('dashboard', 'Dashboard', defaultNav);
   }
 
+  startFirebaseRealtimeSync();
+
   if (wasForceRefreshed) {
     showToast('Vault refreshed to latest version');
+  }
+});
+
+window.addEventListener('vault-firebase-ready', () => {
+  if (!firebaseUnsubscribe) {
+    startFirebaseRealtimeSync();
   }
 });
 

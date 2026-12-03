@@ -82,6 +82,17 @@
         </div>
       </header>
 
+      <!-- Real-Time Firebase Status Banner (hidden when synced) -->
+      <div id="firebase-status-banner" class="hidden shrink-0 px-4 py-2 text-[11px] font-semibold flex items-center justify-between gap-2 bg-[#eaf1fb] text-[#1c3f60] border-b border-[#d1ddf8]">
+        <div class="flex items-center gap-2 min-w-0">
+          <i id="firebase-status-icon" data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin shrink-0"></i>
+          <span id="firebase-status-text" class="truncate">Connecting to Firebase real-time sync...</span>
+        </div>
+        <button type="button" id="firebase-status-retry" onclick="retryFirebaseSync()" class="hidden shrink-0 px-2.5 py-0.5 rounded-full bg-white/90 text-[#c93b32] font-bold text-[10px] shadow-sm">
+          Retry
+        </button>
+      </div>
+
       <!-- Main Page Content -->
       <main id="app-content" class="main-safe-bottom flex-1 overflow-y-auto scrollbar-hide relative">
         <!-- Content will be loaded here -->
@@ -731,9 +742,9 @@
           </button>
 
           <div class="pt-2 border-t border-slate-100">
-            <p class="text-[11px] text-slate-400 text-center mb-2">Session-only mode: data clears automatically on page refresh.</p>
+            <p class="text-[11px] text-slate-400 text-center mb-2">Live Firebase sync: changes update in real time across devices.</p>
             <button type="button" onclick="resetSessionData()" class="w-full flex items-center justify-center gap-2 p-3 rounded-xl bg-[#fbe7e6] hover:bg-[#f8d5d3] text-[#c93b32] text-[12px] font-bold transition-colors">
-              <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Clear All Session Data
+              <i data-lucide="trash-2" class="w-4 h-4"></i> Clear All Cloud Data
             </button>
           </div>
         </div>
@@ -1183,6 +1194,7 @@
 
     </div>
 
+    <script type="module" src="./firebase.js"></script>
     <script src="./app.js"></script>
 </body>
 </html>
