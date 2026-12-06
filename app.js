@@ -125,6 +125,9 @@ function createInitialState() {
     pendingBillEdit: null,
     analyticsRange: 6,
     spendingScope: 'all', // 'all' | 'shared'
+    calendarYear: new Date().getFullYear(),
+    calendarMonth: new Date().getMonth(),
+    calendarSelectedDate: getTodayDateInputValue(),
     currentPage: 'dashboard',
     trackType: 'expense',
     activeGoalDepositId: null,
@@ -2343,6 +2346,7 @@ function renderCurrentPage() {
   else if (state.currentPage === 'activity') renderActivityPage();
   else if (state.currentPage === 'bills') renderBillsPage();
   else if (state.currentPage === 'accounts') renderAccountsPage();
+  else if (state.currentPage === 'calendar') renderCalendarPage();
 }
 
 function renderDashboardPage() {
@@ -3452,6 +3456,301 @@ function renderAccountsPage() {
 }
 
 // ============================================================================
+// Calendar Page (Monthly Bills & Transactions Schedule)
+// ============================================================================
+
+function isTransactionVisibleToActiveUser(tx) {
+  if (!tx) return false;
+  if (!tx.accountId && !tx.toAccountId) return true;
+  const visibleIds = new Set(getVisibleAccounts().map((a) => a.id));
+  const fromVisible = tx.accountId ? visibleIds.has(tx.accountId) || !getAccountById(tx.accountId) : false;
+  const toVisible = tx.toAccountId ? visibleIds.has(tx.toAccountId) || !getAccountById(tx.toAccountId) : false;
+  return fromVisible || toVisible;
+}
+
+function getCalendarDateKey(dateValue) {
+  const d = dateValue instanceof Date ? dateValue : new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return '';
+  return formatDateInputValue(d);
+}
+
+function changeCalendarMonth(delta) {
+  const d = new Date(state.calendarYear, state.calendarMonth + delta, 1);
+  state.calendarYear = d.getFullYear();
+  state.calendarMonth = d.getMonth();
+
+  const today = new Date();
+  if (today.getFullYear() === state.calendarYear && today.getMonth() === state.calendarMonth) {
+    state.calendarSelectedDate = formatDateInputValue(today);
+  } else {
+    state.calendarSelectedDate = formatDateInputValue(d);
+  }
+  renderCalendarPage();
+}
+
+function goToCalendarToday() {
+  const today = new Date();
+  state.calendarYear = today.getFullYear();
+  state.calendarMonth = today.getMonth();
+  state.calendarSelectedDate = formatDateInputValue(today);
+  renderCalendarPage();
+}
+
+function selectCalendarDate(dateStr) {
+  if (!dateStr) return;
+  state.calendarSelectedDate = dateStr;
+  const parsed = parseLocalDate(dateStr);
+  if (parsed) {
+    state.calendarYear = parsed.getFullYear();
+    state.calendarMonth = parsed.getMonth();
+  }
+  renderCalendarPage();
+}
+
+function openAddBillForCalendarDay() {
+  toggleAddBillModal();
+  const dueInput = document.getElementById('bill-due-input');
+  if (dueInput && state.calendarSelectedDate) {
+    dueInput.value = state.calendarSelectedDate;
+    updateBillRepeatHint();
+  }
+}
+
+function renderCalendarPage() {
+  const gridEl = document.getElementById('calendar-days-grid');
+  if (!gridEl) return;
+
+  const monthLabelEl = document.getElementById('calendar-month-label');
+  const monthSubEl = document.getElementById('calendar-month-sub');
+  const monthIncomeEl = document.getElementById('calendar-month-income');
+  const monthSpentEl = document.getElementById('calendar-month-spent');
+  const monthBillsEl = document.getElementById('calendar-month-bills');
+  const selectedTitleEl = document.getElementById('calendar-selected-date-title');
+  const selectedMetaEl = document.getElementById('calendar-selected-date-meta');
+  const eventsEl = document.getElementById('calendar-day-events');
+
+  const year = state.calendarYear;
+  const month = state.calendarMonth;
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const todayStr = getTodayDateInputValue();
+
+  if (!state.calendarSelectedDate || !state.calendarSelectedDate.startsWith(monthPrefix)) {
+    state.calendarSelectedDate = todayStr.startsWith(monthPrefix)
+      ? todayStr
+      : `${monthPrefix}-01`;
+  }
+
+  const monthDate = new Date(year, month, 1);
+  if (monthLabelEl) {
+    monthLabelEl.textContent = monthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }
+
+  // Group visible transactions & bills by YYYY-MM-DD for this month
+  const dayMap = {};
+  const ensureDay = (key) => {
+    if (!dayMap[key]) dayMap[key] = { bills: [], txs: [], hasIncome: false, hasExpense: false, hasTransfer: false, hasUnpaidBill: false, hasPaidBill: false, hasOverdueBill: false };
+    return dayMap[key];
+  };
+
+  let monthIncome = 0;
+  let monthSpent = 0;
+  let monthTxCount = 0;
+  let monthBillsDueTotal = 0;
+  let monthBillCount = 0;
+
+  state.transactions.forEach((tx) => {
+    if (!isTransactionVisibleToActiveUser(tx)) return;
+    const key = getCalendarDateKey(tx.date);
+    if (!key || !key.startsWith(monthPrefix)) return;
+    const bucket = ensureDay(key);
+    bucket.txs.push(tx);
+    monthTxCount += 1;
+    if (tx.type === 'income') {
+      bucket.hasIncome = true;
+      monthIncome += tx.amount;
+    } else if (tx.type === 'expense') {
+      bucket.hasExpense = true;
+      monthSpent += tx.amount;
+    } else if (tx.type === 'transfer') {
+      bucket.hasTransfer = true;
+    }
+  });
+
+  state.bills.forEach((bill) => {
+    const key = bill.dueDate || getCalendarDateKey(bill.createdAt || new Date());
+    if (!key || !key.startsWith(monthPrefix)) return;
+    const bucket = ensureDay(key);
+    bucket.bills.push(bill);
+    monthBillCount += 1;
+    if (bill.paid) {
+      bucket.hasPaidBill = true;
+    } else {
+      bucket.hasUnpaidBill = true;
+      monthBillsDueTotal += bill.amount;
+      if (isBillOverdue(bill)) bucket.hasOverdueBill = true;
+    }
+  });
+
+  if (monthSubEl) {
+    monthSubEl.textContent = `${monthBillCount} bill${monthBillCount === 1 ? '' : 's'} • ${monthTxCount} transaction${monthTxCount === 1 ? '' : 's'}`;
+  }
+  if (monthIncomeEl) monthIncomeEl.textContent = formatCompactCurrency(monthIncome);
+  if (monthSpentEl) monthSpentEl.textContent = formatCompactCurrency(monthSpent);
+  if (monthBillsEl) monthBillsEl.textContent = formatCompactCurrency(monthBillsDueTotal);
+
+  // Build calendar cells
+  const firstDayOfWeek = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  let cellsHtml = '';
+  for (let i = 0; i < firstDayOfWeek; i++) {
+    cellsHtml += `<div class="h-11"></div>`;
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const key = `${monthPrefix}-${String(day).padStart(2, '0')}`;
+    const isToday = key === todayStr;
+    const isSelected = key === state.calendarSelectedDate;
+    const bucket = dayMap[key];
+
+    const dots = [];
+    if (bucket?.hasIncome) dots.push(`<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-[#3edfa4]' : 'bg-[#00895c]'}"></span>`);
+    if (bucket?.hasExpense) dots.push(`<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-[#ff8a80]' : 'bg-[#c93b32]'}"></span>`);
+    if (bucket?.hasUnpaidBill) dots.push(`<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-amber-300' : bucket.hasOverdueBill ? 'bg-[#c93b32]' : 'bg-[#d97706]'}"></span>`);
+    else if (bucket?.hasPaidBill) dots.push(`<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-emerald-200' : 'bg-[#3edfa4]'}"></span>`);
+    if (bucket?.hasTransfer) dots.push(`<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-sky-200' : 'bg-[#294c6f]'}"></span>`);
+
+    const btnClasses = isSelected
+      ? 'bg-[#006e49] text-white shadow-sm font-bold'
+      : isToday
+      ? 'bg-[#e0faee] text-[#006e49] ring-1 ring-[#006e49]/40 font-bold hover:bg-[#ccf5e2]'
+      : 'bg-transparent text-slate-700 hover:bg-slate-100 font-semibold';
+
+    cellsHtml += `
+      <button type="button" data-date="${key}" onclick="selectCalendarDate('${key}')" class="calendar-day-btn h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors ${btnClasses}">
+        <span class="text-[12px] leading-none">${day}</span>
+        <span class="flex items-center justify-center gap-0.5 h-2">${dots.slice(0, 3).join('')}</span>
+      </button>
+    `;
+  }
+
+  gridEl.innerHTML = cellsHtml;
+
+  // Render selected day agenda
+  const selectedParsed = parseLocalDate(state.calendarSelectedDate) || new Date();
+  const selectedBucket = dayMap[state.calendarSelectedDate] || { bills: [], txs: [] };
+  const totalDayItems = selectedBucket.bills.length + selectedBucket.txs.length;
+
+  if (selectedTitleEl) {
+    const label = selectedParsed.toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    selectedTitleEl.textContent = state.calendarSelectedDate === todayStr ? `Today • ${label}` : label;
+  }
+  if (selectedMetaEl) {
+    selectedMetaEl.textContent =
+      totalDayItems === 0
+        ? 'No bills or transactions on this day'
+        : `${selectedBucket.bills.length} bill${selectedBucket.bills.length === 1 ? '' : 's'} • ${selectedBucket.txs.length} transaction${selectedBucket.txs.length === 1 ? '' : 's'}`;
+  }
+
+  if (eventsEl) {
+    if (totalDayItems === 0) {
+      eventsEl.innerHTML = `
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 text-center">
+          <div class="w-11 h-11 bg-[#e0f2fe] rounded-2xl flex items-center justify-center mx-auto mb-2.5">
+            <i data-lucide="calendar-check-2" class="w-5 h-5 text-[#0369a1]"></i>
+          </div>
+          <p class="text-[13px] font-bold text-slate-700">Nothing scheduled</p>
+          <p class="text-[11px] text-slate-400 mt-1 mb-3.5">Add a bill due on this date or track an expense.</p>
+          <button type="button" onclick="openAddBillForCalendarDay()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[11px] font-bold px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Bill for This Day
+          </button>
+        </div>
+      `;
+    } else {
+      const billsHtml = selectedBucket.bills
+        .map((bill) => {
+          const catMeta = CATEGORY_META[bill.category] || CATEGORY_META.bills;
+          const overdue = isBillOverdue(bill);
+          const badge = bill.paid
+            ? `<span class="bg-[#e0faee] text-[#006e49] text-[10px] font-bold px-2 py-0.5 rounded-full">Paid</span>`
+            : overdue
+            ? `<span class="bg-[#fbe7e6] text-[#c93b32] text-[10px] font-bold px-2 py-0.5 rounded-full">Overdue</span>`
+            : `<span class="bg-[#fff3cd] text-[#b97a00] text-[10px] font-bold px-2 py-0.5 rounded-full">Bill Due</span>`;
+
+          const actionBtn = bill.paid
+            ? `<button type="button" onclick="undoBillPayment('${escapeHtml(bill.id)}')" class="text-[11px] font-bold text-slate-500 hover:text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg transition-colors">Undo</button>`
+            : `<button type="button" onclick="openPayBillModal('${escapeHtml(bill.id)}')" class="text-[11px] font-bold text-white bg-[#006e49] hover:bg-[#005a3b] px-2.5 py-1 rounded-lg transition-colors">Mark Paid</button>`;
+
+          return `
+            <div class="bg-white rounded-2xl p-3.5 shadow-sm border ${overdue ? 'border-[#f5c2bf]' : 'border-slate-100'} flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0" style="background:${catMeta.bg}">
+                  <i data-lucide="${catMeta.icon}" class="w-4 h-4" style="color:${catMeta.color}"></i>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <p class="font-bold text-[13px] ${bill.paid ? 'text-slate-400 line-through' : 'text-slate-800'} truncate">${escapeHtml(bill.name)}</p>
+                    ${badge}
+                  </div>
+                  <p class="text-[11px] text-slate-500 mt-0.5 truncate">${bill.responsibility === 'shared' ? 'Shared' : 'Personal'} • ${formatCurrency(bill.paid ? (bill.paidAmount ?? bill.amount) : bill.amount)}</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" title="Edit bill" onclick="openEditBillModal('${escapeHtml(bill.id)}')" class="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                ${actionBtn}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      const txsHtml = selectedBucket.txs
+        .map((tx) => {
+          const meta =
+            tx.type === 'transfer'
+              ? { icon: 'repeat', bg: '#d1ddf8', color: '#294c6f', label: 'Transfer' }
+              : CATEGORY_META[tx.category] || { icon: 'receipt', bg: '#f0f4fb', color: '#294c6f', label: tx.categoryLabel };
+          const title = tx.note || meta.label;
+          const amountClass =
+            tx.type === 'income' ? 'text-[#00895c]' : tx.type === 'transfer' ? 'text-[#294c6f]' : 'text-[#c93b32]';
+          const prefix = tx.type === 'income' ? '+' : tx.type === 'transfer' ? '' : '-';
+          const sub =
+            tx.type === 'transfer'
+              ? `${tx.accountName} → ${tx.toAccountName}`
+              : `${meta.label} • ${tx.accountName || 'External'}`;
+
+          return `
+            <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0" style="background:${meta.bg}">
+                  <i data-lucide="${meta.icon}" class="w-4 h-4" style="color:${meta.color}"></i>
+                </div>
+                <div class="min-w-0">
+                  <p class="font-bold text-[13px] text-slate-800 truncate">${escapeHtml(title)}</p>
+                  <p class="text-[11px] text-slate-500 mt-0.5 truncate">${escapeHtml(sub)}</p>
+                </div>
+              </div>
+              <p class="font-bold text-[13px] ${amountClass} shrink-0">${prefix}${formatCurrency(tx.amount)}</p>
+            </div>
+          `;
+        })
+        .join('');
+
+      eventsEl.innerHTML = billsHtml + txsHtml;
+    }
+  }
+
+  refreshIcons();
+}
+
+// ============================================================================
 // Page Navigation & Loading
 // ============================================================================
 
@@ -3461,6 +3760,7 @@ const PAGE_TITLES = {
   activity: 'Activity',
   bills: 'Bills',
   accounts: 'Accounts',
+  calendar: 'Calendar',
 };
 
 function navigateTo(pageName) {

@@ -1,0 +1,101 @@
+<div class="px-4 py-4 space-y-4 mx-auto w-full pb-24 scrollbar-hide">
+
+  <!-- Top Back & Actions Row -->
+  <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+    <button type="button" onclick="navigateTo('dashboard')" class="inline-flex items-center gap-1.5 text-[12px] font-bold text-slate-600 hover:text-[#006e49] transition-colors">
+      <i data-lucide="arrow-left" class="w-4 h-4"></i> Dashboard
+    </button>
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="goToCalendarToday()" class="bg-slate-100 hover:bg-slate-200/80 text-slate-700 px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors">
+        Today
+      </button>
+      <button type="button" onclick="openAddBillForCalendarDay()" class="bg-[#00895c] hover:bg-[#007a52] text-white px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 shadow-sm transition-colors">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Bill
+      </button>
+    </div>
+  </div>
+
+  <!-- Month Overview Card -->
+  <div class="bg-[#1e2e38] rounded-2xl p-4 text-white shadow-md">
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <button type="button" id="calendar-prev-month-btn" onclick="changeCalendarMonth(-1)" class="w-8 h-8 rounded-xl bg-slate-700/60 hover:bg-slate-700 flex items-center justify-center text-white transition-colors" aria-label="Previous month">
+        <i data-lucide="chevron-left" class="w-4 h-4"></i>
+      </button>
+      <div class="text-center">
+        <h2 id="calendar-month-label" class="text-[16px] font-bold text-white leading-tight">December 2026</h2>
+        <p id="calendar-month-sub" class="text-[10px] text-slate-400 font-semibold mt-0.5">0 bills • 0 transactions</p>
+      </div>
+      <button type="button" id="calendar-next-month-btn" onclick="changeCalendarMonth(1)" class="w-8 h-8 rounded-xl bg-slate-700/60 hover:bg-slate-700 flex items-center justify-center text-white transition-colors" aria-label="Next month">
+        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <div class="grid grid-cols-3 gap-2 pt-3 border-t border-slate-700/60">
+      <div class="bg-slate-800/60 rounded-xl p-2.5">
+        <p class="text-[10px] text-slate-400 font-semibold">Income</p>
+        <p id="calendar-month-income" class="text-[13px] font-bold text-[#3edfa4] truncate mt-0.5">₱0</p>
+      </div>
+      <div class="bg-slate-800/60 rounded-xl p-2.5">
+        <p class="text-[10px] text-slate-400 font-semibold">Spent</p>
+        <p id="calendar-month-spent" class="text-[13px] font-bold text-[#ff8a80] truncate mt-0.5">₱0</p>
+      </div>
+      <div class="bg-slate-800/60 rounded-xl p-2.5">
+        <p class="text-[10px] text-slate-400 font-semibold">Bills Due</p>
+        <p id="calendar-month-bills" class="text-[13px] font-bold text-amber-300 truncate mt-0.5">₱0</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Calendar Grid Card -->
+  <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+    <!-- Weekday Headers -->
+    <div class="grid grid-cols-7 gap-1 text-center mb-2">
+      <span class="text-[10px] font-bold text-slate-400 uppercase">Sun</span>
+      <span class="text-[10px] font-bold text-slate-400 uppercase">Mon</span>
+      <span class="text-[10px] font-bold text-slate-400 uppercase">Tue</span>
+      <span class="text-[10px] font-bold text-slate-400 uppercase">Wed</span>
+      <span class="text-[10px] font-bold text-slate-400 uppercase">Thu</span>
+      <span class="text-[10px] font-bold text-slate-400 uppercase">Fri</span>
+      <span class="text-[10px] font-bold text-slate-400 uppercase">Sat</span>
+    </div>
+
+    <!-- Days Grid -->
+    <div id="calendar-days-grid" class="grid grid-cols-7 gap-1">
+      <!-- Dynamically rendered by renderCalendarPage() -->
+    </div>
+
+    <!-- Legend -->
+    <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 mt-3.5 pt-3 border-t border-slate-100">
+      <span class="inline-flex items-center gap-1.5 text-[10px] font-semibold text-slate-500">
+        <span class="w-2 h-2 rounded-full bg-[#00895c]"></span> Income
+      </span>
+      <span class="inline-flex items-center gap-1.5 text-[10px] font-semibold text-slate-500">
+        <span class="w-2 h-2 rounded-full bg-[#c93b32]"></span> Expense
+      </span>
+      <span class="inline-flex items-center gap-1.5 text-[10px] font-semibold text-slate-500">
+        <span class="w-2 h-2 rounded-full bg-[#d97706]"></span> Bill Due
+      </span>
+      <span class="inline-flex items-center gap-1.5 text-[10px] font-semibold text-slate-500">
+        <span class="w-2 h-2 rounded-full bg-[#294c6f]"></span> Transfer
+      </span>
+    </div>
+  </div>
+
+  <!-- Selected Day Details -->
+  <div class="space-y-3">
+    <div class="flex items-center justify-between gap-2">
+      <div>
+        <h3 id="calendar-selected-date-title" class="font-bold text-[15px] text-slate-800">Today</h3>
+        <p id="calendar-selected-date-meta" class="text-[11px] text-slate-500 font-medium">No events scheduled</p>
+      </div>
+      <button type="button" onclick="openTrackModalWithType('expense')" class="text-[#006e49] hover:text-[#005a3b] bg-[#e0faee] hover:bg-[#ccf5e2] text-[11px] font-bold px-3 py-1.5 rounded-xl inline-flex items-center gap-1 transition-colors shrink-0">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i> Track
+      </button>
+    </div>
+
+    <div id="calendar-day-events" class="space-y-2.5">
+      <!-- Dynamically rendered selected day bills & transactions -->
+    </div>
+  </div>
+
+</div>

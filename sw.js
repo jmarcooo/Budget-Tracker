@@ -1,12 +1,13 @@
 // Vault PWA Service Worker — caches app shell assets for installability.
 // User financial data remains strictly in memory and is never persisted.
 
-const CACHE_NAME = 'vault-app-shell-v7';
+const CACHE_NAME = 'vault-app-shell-v8';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './dashboard.html',
   './accounts.html',
+  './calendar.html',
   './goals.html',
   './activity.html',
   './bills.html',

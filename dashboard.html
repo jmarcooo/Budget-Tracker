@@ -31,36 +31,42 @@
   </div>
 
   <!-- Quick Actions -->
-  <div class="grid grid-cols-5 gap-1.5 pb-1 pt-2">
+  <div class="grid grid-cols-6 gap-1 pb-1 pt-2">
     <div id="dashboard-accounts-action" class="flex flex-col items-center gap-1.5 cursor-pointer" onclick="navigateTo('accounts')">
-      <div class="w-11 h-11 bg-[#ede9fe] rounded-[16px] flex items-center justify-center shadow-sm hover:bg-[#ddd6fe] transition-colors">
-        <i data-lucide="wallet" class="w-5 h-5 text-[#6d28d9]"></i>
+      <div class="w-10 h-10 bg-[#ede9fe] rounded-[14px] flex items-center justify-center shadow-sm hover:bg-[#ddd6fe] transition-colors">
+        <i data-lucide="wallet" class="w-[18px] h-[18px] text-[#6d28d9]"></i>
       </div>
-      <span class="text-[11px] font-semibold text-slate-700 leading-tight">Accounts</span>
+      <span class="text-[10px] font-semibold text-slate-700 leading-tight tracking-tight whitespace-nowrap">Accounts</span>
     </div>
     <div class="flex flex-col items-center gap-1.5 cursor-pointer" onclick="toggleSavingsDrawer()">
-      <div class="w-11 h-11 bg-[#e0faee] rounded-[16px] flex items-center justify-center shadow-sm hover:bg-[#c9f5df] transition-colors">
-        <i data-lucide="piggy-bank" class="w-5 h-5 text-[#006e49]"></i>
+      <div class="w-10 h-10 bg-[#e0faee] rounded-[14px] flex items-center justify-center shadow-sm hover:bg-[#c9f5df] transition-colors">
+        <i data-lucide="piggy-bank" class="w-[18px] h-[18px] text-[#006e49]"></i>
       </div>
-      <span class="text-[11px] font-semibold text-slate-700 leading-tight">Savings</span>
+      <span class="text-[10px] font-semibold text-slate-700 leading-tight tracking-tight whitespace-nowrap">Savings</span>
     </div>
     <div class="flex flex-col items-center gap-1.5 cursor-pointer" onclick="toggleTransferModal()">
-      <div class="w-11 h-11 bg-[#d1ddf8] rounded-[16px] flex items-center justify-center shadow-sm hover:bg-[#becff5] transition-colors">
-        <i data-lucide="repeat" class="w-5 h-5 text-[#294c6f]"></i>
+      <div class="w-10 h-10 bg-[#d1ddf8] rounded-[14px] flex items-center justify-center shadow-sm hover:bg-[#becff5] transition-colors">
+        <i data-lucide="repeat" class="w-[18px] h-[18px] text-[#294c6f]"></i>
       </div>
-      <span class="text-[11px] font-semibold text-slate-700 leading-tight">Transfer</span>
+      <span class="text-[10px] font-semibold text-slate-700 leading-tight tracking-tight whitespace-nowrap">Transfer</span>
+    </div>
+    <div id="dashboard-calendar-action" class="flex flex-col items-center gap-1.5 cursor-pointer" onclick="navigateTo('calendar')">
+      <div class="w-10 h-10 bg-[#e0f2fe] rounded-[14px] flex items-center justify-center shadow-sm hover:bg-[#bae6fd] transition-colors">
+        <i data-lucide="calendar-days" class="w-[18px] h-[18px] text-[#0369a1]"></i>
+      </div>
+      <span class="text-[10px] font-semibold text-slate-700 leading-tight tracking-tight whitespace-nowrap">Calendar</span>
     </div>
     <div class="flex flex-col items-center gap-1.5 cursor-pointer" onclick="toggleNewGoalModal()">
-      <div class="w-11 h-11 bg-[#fbdfb7] rounded-[16px] flex items-center justify-center shadow-sm hover:bg-[#f7d29b] transition-colors">
-        <i data-lucide="target" class="w-5 h-5 text-[#613601]"></i>
+      <div class="w-10 h-10 bg-[#fbdfb7] rounded-[14px] flex items-center justify-center shadow-sm hover:bg-[#f7d29b] transition-colors">
+        <i data-lucide="target" class="w-[18px] h-[18px] text-[#613601]"></i>
       </div>
-      <span class="text-[11px] font-semibold text-slate-700 leading-tight">New Goal</span>
+      <span class="text-[10px] font-semibold text-slate-700 leading-tight tracking-tight whitespace-nowrap">New Goal</span>
     </div>
     <div class="flex flex-col items-center gap-1.5 cursor-pointer" onclick="toggleMoreDrawer()">
-      <div class="w-11 h-11 bg-[#f0f4fb] rounded-[16px] flex items-center justify-center shadow-sm border border-slate-100 hover:bg-slate-200/70 transition-colors">
-        <i data-lucide="more-horizontal" class="w-5 h-5 text-slate-600"></i>
+      <div class="w-10 h-10 bg-[#f0f4fb] rounded-[14px] flex items-center justify-center shadow-sm border border-slate-100 hover:bg-slate-200/70 transition-colors">
+        <i data-lucide="more-horizontal" class="w-[18px] h-[18px] text-slate-600"></i>
       </div>
-      <span class="text-[11px] font-semibold text-slate-700 leading-tight">More</span>
+      <span class="text-[10px] font-semibold text-slate-700 leading-tight tracking-tight whitespace-nowrap">More</span>
     </div>
   </div>
 
