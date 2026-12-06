@@ -30,6 +30,7 @@ const firebaseConfig = {
 };
 
 const COLLECTIONS = ['accounts', 'transactions', 'goals', 'bills', 'activities'];
+const PIN_DOC_ID = '__vault_pin__';
 const BATCH_LIMIT = 450;
 
 const app = initializeApp(firebaseConfig);
@@ -94,17 +95,27 @@ function normalizeDocData(docSnap) {
  * Subscribe to all Vault Firestore collections in real time.
  * @param {object} handlers
  * @param {(name: string, items: Array<object>) => void} handlers.onCollection
+ * @param {(hash: string | null) => void} [handlers.onPinHash]
  * @param {(name: string, error: Error) => void} handlers.onError
  * @returns {() => void} unsubscribe function
  */
-function subscribeAll({ onCollection, onError }) {
+function subscribeAll({ onCollection, onPinHash, onError }) {
   const unsubscribers = COLLECTIONS.map((name) => {
     const colRef = collection(db, name);
     return onSnapshot(
       colRef,
       (snapshot) => {
         const items = snapshot.docs.map(normalizeDocData);
-        onCollection(name, items);
+        if (name === 'activities') {
+          const pinDoc = items.find((d) => d.id === PIN_DOC_ID);
+          if (onPinHash) onPinHash(pinDoc?.pinHash || null);
+          onCollection(
+            name,
+            items.filter((d) => d.id !== PIN_DOC_ID)
+          );
+        } else {
+          onCollection(name, items);
+        }
       },
       (error) => {
         if (onError) onError(name, error);
@@ -151,13 +162,15 @@ async function commitOperations(operations) {
 }
 
 /**
- * Delete all documents across all Vault collections in Cloud Firestore.
+ * Delete all financial documents across all Vault collections in Cloud Firestore
+ * while preserving the shared app PIN document.
  */
 async function clearAllCollections() {
   const deleteOps = [];
   for (const name of COLLECTIONS) {
     const snap = await getDocs(collection(db, name));
     snap.docs.forEach((d) => {
+      if (name === 'activities' && d.id === PIN_DOC_ID) return;
       deleteOps.push({ type: 'delete', collection: name, id: d.id });
     });
   }
@@ -171,6 +184,7 @@ window.VaultFirebase = {
     return analytics;
   },
   collections: COLLECTIONS,
+  PIN_DOC_ID,
   increment,
   subscribeAll,
   commitOperations,

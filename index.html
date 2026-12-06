@@ -54,6 +54,23 @@
         .pb-safe { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important; }
         .scrollbar-hide::-webkit-scrollbar { display: none; }
         .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        @keyframes pin-shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+        .pin-shake {
+            animation: pin-shake 0.35s ease-in-out;
+        }
+        #pin-lock-overlay {
+            position: absolute;
+            inset: 0;
+            z-index: 130;
+            background-color: #fafafc;
+        }
+        #pin-lock-overlay.hidden {
+            display: none !important;
+        }
     </style>
 </head>
 <body class="bg-[#fafafc] sm:bg-slate-100 sm:flex sm:justify-center sm:min-h-screen sm:py-8 m-0 p-0">
@@ -419,6 +436,8 @@
                   <option value="bills">Bills &amp; Utilities</option>
                   <option value="entertainment">Entertainment</option>
                   <option value="rent">Rent / Mortgage</option>
+                  <option value="travel">Travel</option>
+                  <option value="gifts">Gifts</option>
                   <option value="hobbies">Hobbies</option>
                 </optgroup>
               </select>
@@ -731,6 +750,26 @@
             </div>
           </button>
 
+          <button type="button" onclick="toggleMoreDrawer(); openChangePinModal();" class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-left transition-colors">
+            <div class="w-10 h-10 bg-[#ede9fe] rounded-xl flex items-center justify-center shrink-0">
+              <i data-lucide="key-round" class="w-5 h-5 text-[#6d28d9]"></i>
+            </div>
+            <div>
+              <p class="text-[13px] font-bold text-slate-800">Change App PIN</p>
+              <p class="text-[11px] text-slate-500">Update the shared 6-digit access PIN</p>
+            </div>
+          </button>
+
+          <button type="button" onclick="toggleMoreDrawer(); lockApp();" class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-left transition-colors">
+            <div class="w-10 h-10 bg-slate-200/80 rounded-xl flex items-center justify-center shrink-0">
+              <i data-lucide="lock" class="w-5 h-5 text-slate-700"></i>
+            </div>
+            <div>
+              <p class="text-[13px] font-bold text-slate-800">Lock Vault</p>
+              <p class="text-[11px] text-slate-500">Require the 6-digit PIN to reopen</p>
+            </div>
+          </button>
+
           <button type="button" id="install-app-btn" onclick="triggerInstallApp()" class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-[#e0faee]/70 hover:bg-[#d0f5e3] border border-[#b7efd7] text-left transition-colors">
             <div class="w-10 h-10 bg-[#00895c] rounded-xl flex items-center justify-center shrink-0">
               <i data-lucide="download" class="w-5 h-5 text-white"></i>
@@ -797,6 +836,8 @@
                   <option value="shopping">Credit Card / Shopping</option>
                   <option value="food">Groceries &amp; Dining</option>
                   <option value="transport">Transportation</option>
+                  <option value="travel">Travel</option>
+                  <option value="gifts">Gifts</option>
                   <option value="hobbies">Other Expense</option>
                 </select>
                 <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -995,6 +1036,8 @@
                 <option value="shopping">Credit Card / Shopping</option>
                 <option value="food">Groceries &amp; Dining</option>
                 <option value="transport">Transportation</option>
+                <option value="travel">Travel</option>
+                <option value="gifts">Gifts</option>
                 <option value="hobbies">Other Expense</option>
               </select>
               <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -1190,6 +1233,109 @@
         <p class="text-center text-[11px] text-slate-400 font-medium">
           Your selected profile is remembered on this device • Switch anytime from the top right.
         </p>
+      </div>
+
+      <!-- ===================== CHANGE APP PIN MODAL ===================== -->
+      <div id="change-pin-backdrop" class="absolute inset-0 bg-slate-900/40 z-[95] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeChangePinModal()"></div>
+
+      <div id="change-pin-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[100] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 bg-[#ede9fe] rounded-xl flex items-center justify-center text-[#6d28d9]">
+              <i data-lucide="key-round" class="w-4 h-4"></i>
+            </div>
+            <h2 class="text-[15px] font-bold text-slate-800">Change App PIN</h2>
+          </div>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="closeChangePinModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <form onsubmit="event.preventDefault(); handleChangePin();" class="px-6 pt-2 pb-7 pb-safe space-y-3.5 overflow-y-auto">
+          <div id="change-pin-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
+          <p class="text-[11px] text-slate-500 leading-relaxed">
+            This shared 6-digit PIN protects Vault across both Marco and Chai's devices in real time.
+          </p>
+
+          <div class="space-y-1">
+            <label for="current-pin-input" class="text-[11px] font-semibold text-slate-600">Current 6-Digit PIN</label>
+            <input id="current-pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="••••••" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 font-bold tracking-[0.35em] text-center text-slate-800 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:tracking-[0.25em] placeholder:text-slate-300" />
+          </div>
+
+          <div class="space-y-1">
+            <label for="new-pin-input" class="text-[11px] font-semibold text-slate-600">New 6-Digit PIN</label>
+            <input id="new-pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="••••••" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 font-bold tracking-[0.35em] text-center text-slate-800 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:tracking-[0.25em] placeholder:text-slate-300" />
+          </div>
+
+          <div class="space-y-1">
+            <label for="confirm-pin-input" class="text-[11px] font-semibold text-slate-600">Confirm New 6-Digit PIN</label>
+            <input id="confirm-pin-input" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="••••••" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 font-bold tracking-[0.35em] text-center text-slate-800 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:tracking-[0.25em] placeholder:text-slate-300" />
+          </div>
+
+          <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3.5 text-[13px] rounded-xl shadow-md transition-colors">
+            Update Shared PIN
+          </button>
+        </form>
+      </div>
+
+      <!-- ===================== 6-DIGIT PIN LOCK OVERLAY ===================== -->
+      <div id="pin-lock-overlay" class="header-safe-top pb-safe absolute inset-0 bg-[#fafafc] z-[130] flex flex-col justify-between px-6 pb-6 transition-opacity duration-300 select-none">
+        <!-- Brand Header -->
+        <div class="flex items-center justify-center gap-2 pt-2">
+          <div class="w-9 h-9 bg-[#00895c] rounded-xl flex items-center justify-center text-white shadow-sm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="M9 12l2 2 4-4" />
+            </svg>
+          </div>
+          <span class="font-bold text-[18px] text-[#006e49] tracking-tight">Vault</span>
+        </div>
+
+        <!-- Title & 6 PIN Dots -->
+        <div class="flex flex-col items-center text-center my-auto py-4">
+          <div id="pin-lock-badge" class="w-12 h-12 rounded-2xl bg-[#e0faee] text-[#006e49] flex items-center justify-center mb-4 shadow-sm transition-colors">
+            <i data-lucide="lock" class="w-5 h-5"></i>
+          </div>
+          <h1 class="text-[22px] font-bold text-slate-800 leading-tight">Enter App PIN</h1>
+          <p id="pin-lock-subtitle" class="text-[12px] text-slate-500 font-medium mt-1">Enter your 6-digit PIN to unlock Vault</p>
+
+          <div id="pin-dots" class="flex items-center justify-center gap-3.5 mt-7 mb-3" aria-label="6-digit PIN progress">
+            <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-300 bg-transparent transition-all duration-150"></span>
+            <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-300 bg-transparent transition-all duration-150"></span>
+            <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-300 bg-transparent transition-all duration-150"></span>
+            <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-300 bg-transparent transition-all duration-150"></span>
+            <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-300 bg-transparent transition-all duration-150"></span>
+            <span class="pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-300 bg-transparent transition-all duration-150"></span>
+          </div>
+
+          <p id="pin-lock-error" class="min-h-[18px] text-[12px] font-semibold text-[#c93b32] mt-1"></p>
+        </div>
+
+        <!-- Tactile Numeric Keypad -->
+        <div class="w-full max-w-[300px] mx-auto pb-2">
+          <div class="grid grid-cols-3 gap-3">
+            <button type="button" onclick="appendPinDigit('1')" class="pin-key h-14 rounded-2xl bg-white hover:bg-slate-50 active:scale-95 active:bg-[#e0faee] border border-slate-200/80 shadow-sm text-[22px] font-bold text-slate-800 flex items-center justify-center transition-all">1</button>
+            <button type="button" onclick="appendPinDigit('2')" class="pin-key h-14 rounded-2xl bg-white hover:bg-slate-50 active:scale-95 active:bg-[#e0faee] border border-slate-200/80 shadow-sm text-[22px] font-bold text-slate-800 flex items-center justify-center transition-all">2</button>
+            <button type="button" onclick="appendPinDigit('3')" class="pin-key h-14 rounded-2xl bg-white hover:bg-slate-50 active:scale-95 active:bg-[#e0faee] border border-slate-200/80 shadow-sm text-[22px] font-bold text-slate-800 flex items-center justify-center transition-all">3</button>
+
+            <button type="button" onclick="appendPinDigit('4')" class="pin-key h-14 rounded-2xl bg-white hover:bg-slate-50 active:scale-95 active:bg-[#e0faee] border border-slate-200/80 shadow-sm text-[22px] font-bold text-slate-800 flex items-center justify-center transition-all">4</button>
+            <button type="button" onclick="appendPinDigit('5')" class="pin-key h-14 rounded-2xl bg-white hover:bg-slate-50 active:scale-95 active:bg-[#e0faee] border border-slate-200/80 shadow-sm text-[22px] font-bold text-slate-800 flex items-center justify-center transition-all">5</button>
+            <button type="button" onclick="appendPinDigit('6')" class="pin-key h-14 rounded-2xl bg-white hover:bg-slate-50 active:scale-95 active:bg-[#e0faee] border border-slate-200/80 shadow-sm text-[22px] font-bold text-slate-800 flex items-center justify-center transition-all">6</button>
+
+            <button type="button" onclick="appendPinDigit('7')" class="pin-key h-14 rounded-2xl bg-white hover:bg-slate-50 active:scale-95 active:bg-[#e0faee] border border-slate-200/80 shadow-sm text-[22px] font-bold text-slate-800 flex items-center justify-center transition-all">7</button>
+            <button type="button" onclick="appendPinDigit('8')" class="pin-key h-14 rounded-2xl bg-white hover:bg-slate-50 active:scale-95 active:bg-[#e0faee] border border-slate-200/80 shadow-sm text-[22px] font-bold text-slate-800 flex items-center justify-center transition-all">8</button>
+            <button type="button" onclick="appendPinDigit('9')" class="pin-key h-14 rounded-2xl bg-white hover:bg-slate-50 active:scale-95 active:bg-[#e0faee] border border-slate-200/80 shadow-sm text-[22px] font-bold text-slate-800 flex items-center justify-center transition-all">9</button>
+
+            <button type="button" onclick="clearPinEntry()" class="pin-key h-14 rounded-2xl bg-transparent hover:bg-slate-100 active:scale-95 text-[12px] font-bold text-slate-500 flex items-center justify-center transition-all" aria-label="Clear PIN">Clear</button>
+            <button type="button" onclick="appendPinDigit('0')" class="pin-key h-14 rounded-2xl bg-white hover:bg-slate-50 active:scale-95 active:bg-[#e0faee] border border-slate-200/80 shadow-sm text-[22px] font-bold text-slate-800 flex items-center justify-center transition-all">0</button>
+            <button type="button" onclick="deletePinDigit()" class="pin-key h-14 rounded-2xl bg-transparent hover:bg-slate-100 active:scale-95 text-slate-600 flex items-center justify-center transition-all" aria-label="Delete digit">
+              <i data-lucide="delete" class="w-5 h-5"></i>
+            </button>
+          </div>
+        </div>
       </div>
 
     </div>

@@ -23,18 +23,14 @@
       </button>
     </div>
 
-    <div class="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-slate-700/60">
+    <div class="grid grid-cols-2 gap-2.5 mt-4 pt-4 border-t border-slate-700/60">
       <div class="bg-slate-800/60 rounded-xl p-2.5">
-        <p class="text-[10px] text-slate-400 font-semibold">Joint</p>
+        <p class="text-[10px] text-slate-400 font-semibold">Joint (Shared)</p>
         <p id="accounts-joint-total" class="text-[13px] font-bold text-white truncate mt-0.5">₱0</p>
       </div>
       <div class="bg-slate-800/60 rounded-xl p-2.5">
-        <p class="text-[10px] text-slate-400 font-semibold">Marco</p>
-        <p id="accounts-marco-total" class="text-[13px] font-bold text-white truncate mt-0.5">₱0</p>
-      </div>
-      <div class="bg-slate-800/60 rounded-xl p-2.5">
-        <p class="text-[10px] text-slate-400 font-semibold">Chai</p>
-        <p id="accounts-chai-total" class="text-[13px] font-bold text-white truncate mt-0.5">₱0</p>
+        <p id="accounts-personal-label" class="text-[10px] text-slate-400 font-semibold">Personal</p>
+        <p id="accounts-personal-total" class="text-[13px] font-bold text-white truncate mt-0.5">₱0</p>
       </div>
     </div>
   </div>
@@ -43,8 +39,7 @@
   <div id="accounts-filter-tabs" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
     <button type="button" data-filter="all" onclick="setAccountFilter('all')" class="account-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm">All (0)</button>
     <button type="button" data-filter="joint" onclick="setAccountFilter('joint')" class="account-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Joint</button>
-    <button type="button" data-filter="marco" onclick="setAccountFilter('marco')" class="account-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Marco</button>
-    <button type="button" data-filter="chai" onclick="setAccountFilter('chai')" class="account-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Chai</button>
+    <button type="button" id="accounts-personal-filter-btn" data-filter="personal" onclick="setAccountFilter('personal')" class="account-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Personal</button>
     <button type="button" data-filter="savings" onclick="setAccountFilter('savings')" class="account-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Savings</button>
     <button type="button" data-filter="wallet" onclick="setAccountFilter('wallet')" class="account-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">E-Wallet</button>
     <button type="button" data-filter="cash" onclick="setAccountFilter('cash')" class="account-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Cash</button>

@@ -60,6 +60,8 @@ const CATEGORY_META = {
   bills: { label: 'Bills & Utilities', icon: 'zap', bg: '#fff3cd', color: '#b97a00', chartColor: '#d97706' },
   entertainment: { label: 'Entertainment', icon: 'film', bg: '#ede9fe', color: '#6d28d9', chartColor: '#7c3aed' },
   rent: { label: 'Rent / Mortgage', icon: 'home', bg: '#fbe7e6', color: '#b91c1c', chartColor: '#b91c1c' },
+  travel: { label: 'Travel', icon: 'plane', bg: '#e0f2fe', color: '#0369a1', chartColor: '#0284c7' },
+  gifts: { label: 'Gifts', icon: 'gift', bg: '#fce7f3', color: '#be185d', chartColor: '#db2777' },
   hobbies: { label: 'Hobbies', icon: 'gamepad-2', bg: '#d1ddf8', color: '#4a5a7b', chartColor: '#4a5a7b' },
 };
 
@@ -219,9 +221,10 @@ function toTimestampMs(value) {
 function applyRealtimeCollection(name, items) {
   if (name === 'accounts') {
     state.accounts = [...items].sort((a, b) => toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt));
-    if (state.selectedAccountId !== 'all' && !state.accounts.some((a) => a.id === state.selectedAccountId)) {
+    if (state.selectedAccountId !== 'all' && !getVisibleAccountById(state.selectedAccountId)) {
       state.selectedAccountId = 'all';
     }
+    syncOwnerSelects();
     syncAccountSelects();
     renderSavingsDrawer();
   } else if (name === 'transactions') {
@@ -272,6 +275,9 @@ function startFirebaseRealtimeSync() {
   firebaseUnsubscribe = window.VaultFirebase.subscribeAll({
     onCollection: (name, items) => {
       applyRealtimeCollection(name, items);
+    },
+    onPinHash: (pinHash) => {
+      activePinHash = pinHash || DEFAULT_APP_PIN_HASH;
     },
     onError: (name, error) => {
       console.error(`Firestore real-time error (${name}):`, error);
@@ -336,7 +342,14 @@ function selectActiveUser(userId) {
   const changed = state.activeUser !== userId;
   state.activeUser = userId;
   saveSelectedUser(userId);
+  if (state.selectedAccountId !== 'all' && !getVisibleAccountById(state.selectedAccountId)) {
+    state.selectedAccountId = 'all';
+  }
   renderHeaderUser();
+  syncOwnerSelects();
+  syncAccountSelects();
+  renderSavingsDrawer();
+  renderCurrentPage();
   closeUserPicker();
   if (changed) {
     const label = getMemberLabel(userId);
@@ -497,6 +510,7 @@ function toggleAddAccountModal() {
     state.returnToTrackAfterAddAccount = false;
   } else {
     showFormError('add-account-error', '');
+    syncOwnerSelects();
     openSheet('add-account-modal', 'add-account-modal-backdrop');
     setTimeout(() => document.getElementById('account-name-input')?.focus(), 180);
   }
@@ -529,9 +543,9 @@ function openTrackModalWithType(type) {
   setTrackType(type);
   showFormError('track-error', '');
   syncAccountSelects();
-  // Pre-select currently active account on dashboard if a specific one is selected
+  // Pre-select currently active account on dashboard if a specific visible one is selected
   const select = document.getElementById('track-account-select');
-  if (select && state.selectedAccountId !== 'all') {
+  if (select && state.selectedAccountId !== 'all' && getVisibleAccountById(state.selectedAccountId)) {
     select.value = state.selectedAccountId;
   }
   const memberSel = document.getElementById('track-member-select');
@@ -545,9 +559,10 @@ function toggleTransferModal() {
   } else {
     showFormError('transfer-error', '');
     syncAccountSelects();
+    const visibleAccounts = getVisibleAccounts();
     const needsEl = document.getElementById('transfer-needs-accounts');
     const fieldsEl = document.getElementById('transfer-form-fields');
-    if (state.accounts.length < 2) {
+    if (visibleAccounts.length < 2) {
       needsEl?.classList.remove('hidden');
       fieldsEl?.classList.add('hidden');
     } else {
@@ -555,9 +570,9 @@ function toggleTransferModal() {
       fieldsEl?.classList.remove('hidden');
       const fromSel = document.getElementById('transfer-from-select');
       const toSel = document.getElementById('transfer-to-select');
-      if (fromSel && toSel && state.accounts.length >= 2) {
-        fromSel.value = state.accounts[0].id;
-        toSel.value = state.accounts[1].id;
+      if (fromSel && toSel && visibleAccounts.length >= 2) {
+        fromSel.value = visibleAccounts[0].id;
+        toSel.value = visibleAccounts[1].id;
       }
     }
     openSheet('transfer-modal', 'transfer-modal-backdrop');
@@ -711,7 +726,7 @@ function openPayBillModal(billId) {
   }
 
   const acctSel = document.getElementById('pay-bill-account-select');
-  if (acctSel && state.selectedAccountId !== 'all' && state.accounts.some((a) => a.id === state.selectedAccountId)) {
+  if (acctSel && state.selectedAccountId !== 'all' && getVisibleAccountById(state.selectedAccountId)) {
     acctSel.value = state.selectedAccountId;
   }
 
@@ -797,18 +812,54 @@ function closeConfirmEditBillModal() {
 }
 
 // ============================================================================
-// Account Management
+// Account Management (Joint Accounts Shared, Personal Accounts Private)
 // ============================================================================
+
+function isAccountVisibleToActiveUser(acc) {
+  if (!acc) return false;
+  if (acc.owner === 'joint') return true;
+  if (!state.activeUser) return false;
+  return acc.owner === state.activeUser;
+}
+
+function getVisibleAccounts() {
+  return state.accounts.filter(isAccountVisibleToActiveUser);
+}
 
 function getAccountById(id) {
   return state.accounts.find((a) => a.id === id) || null;
 }
 
+function getVisibleAccountById(id) {
+  return getVisibleAccounts().find((a) => a.id === id) || null;
+}
+
 function getTotalBalance() {
-  return state.accounts.reduce((sum, acc) => sum + acc.balance, 0);
+  return getVisibleAccounts().reduce((sum, acc) => sum + acc.balance, 0);
+}
+
+function syncOwnerSelects() {
+  const active = state.activeUser;
+  const activeLabel = active ? `${getMemberLabel(active)} (Private)` : null;
+  const optionsHtml = active
+    ? `<option value="joint">Joint (Shared)</option><option value="${active}">${escapeHtml(activeLabel)}</option>`
+    : `<option value="joint">Joint (Shared)</option>`;
+
+  ['account-owner-select', 'edit-account-owner-select'].forEach((id) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = optionsHtml;
+    if (prev === 'joint' || (active && prev === active)) {
+      sel.value = prev;
+    } else {
+      sel.value = 'joint';
+    }
+  });
 }
 
 function syncAccountSelects() {
+  const visibleAccounts = getVisibleAccounts();
   const trackSel = document.getElementById('track-account-select');
   const noAcctBanner = document.getElementById('track-no-account-banner');
   const fromSel = document.getElementById('transfer-from-select');
@@ -816,7 +867,7 @@ function syncAccountSelects() {
   const goalAcctSel = document.getElementById('goal-deposit-account-select');
   const payBillAcctSel = document.getElementById('pay-bill-account-select');
 
-  if (state.accounts.length === 0) {
+  if (visibleAccounts.length === 0) {
     if (trackSel) {
       trackSel.innerHTML = '<option value="">No accounts yet</option>';
       trackSel.disabled = true;
@@ -826,18 +877,18 @@ function syncAccountSelects() {
     if (trackSel) {
       const prev = trackSel.value;
       trackSel.disabled = false;
-      trackSel.innerHTML = state.accounts
+      trackSel.innerHTML = visibleAccounts
         .map(
           (a) =>
             `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
         )
         .join('');
-      if (state.accounts.some((a) => a.id === prev)) trackSel.value = prev;
+      if (visibleAccounts.some((a) => a.id === prev)) trackSel.value = prev;
     }
     noAcctBanner?.classList.add('hidden');
   }
 
-  const transferOpts = state.accounts
+  const transferOpts = visibleAccounts
     .map(
       (a) =>
         `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
@@ -849,7 +900,7 @@ function syncAccountSelects() {
 
   const optionalAccountOpts =
     '<option value="">External / Cash</option>' +
-    state.accounts
+    visibleAccounts
       .map(
         (a) =>
           `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
@@ -874,7 +925,7 @@ function syncHeaderAccountsShortcut() {
     btn.classList.toggle('text-slate-600', !isAccounts);
   }
   if (badge) {
-    const count = state.accounts.length;
+    const count = getVisibleAccounts().length;
     badge.textContent = String(count);
     badge.classList.toggle('hidden', count === 0);
   }
@@ -984,10 +1035,11 @@ async function deleteAccount(accountId, evt) {
 }
 
 function openEditAccountModal(accountId) {
-  const acc = getAccountById(accountId);
+  const acc = getVisibleAccountById(accountId);
   if (!acc) return;
   state.activeEditAccountId = accountId;
   showFormError('edit-account-error', '');
+  syncOwnerSelects();
 
   const nameInput = document.getElementById('edit-account-name-input');
   const typeSel = document.getElementById('edit-account-type-select');
@@ -1101,7 +1153,8 @@ function renderSavingsDrawer() {
   const container = document.getElementById('savings-accounts-list');
   if (!container) return;
 
-  if (state.accounts.length === 0) {
+  const visibleAccounts = getVisibleAccounts();
+  if (visibleAccounts.length === 0) {
     container.innerHTML = `
       <div class="bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-6 text-center">
         <div class="w-12 h-12 bg-[#e0faee] rounded-2xl flex items-center justify-center mx-auto mb-3">
@@ -1127,7 +1180,7 @@ function renderSavingsDrawer() {
           </div>
           <div>
             <h4 class="font-bold text-[14px] text-slate-800">All Accounts</h4>
-            <p class="text-[11px] text-slate-500">${state.accounts.length} account${state.accounts.length === 1 ? '' : 's'} combined</p>
+            <p class="text-[11px] text-slate-500">${visibleAccounts.length} account${visibleAccounts.length === 1 ? '' : 's'} combined</p>
           </div>
         </div>
         <p class="font-bold text-[15px] text-slate-800">${formatCurrency(totalBal)}</p>
@@ -1135,7 +1188,7 @@ function renderSavingsDrawer() {
     </div>
   `;
 
-  html += state.accounts
+  html += visibleAccounts
     .map((acc) => {
       const isSelected = state.selectedAccountId === acc.id;
       let iconHtml = `
@@ -1237,7 +1290,7 @@ async function handleSaveTransaction() {
   const category = categorySelect?.value || (state.trackType === 'expense' ? 'food' : 'salary_primary');
   const note = (noteInput?.value || '').trim();
 
-  if (state.accounts.length === 0 || !accountId) {
+  if (getVisibleAccounts().length === 0 || !accountId) {
     showFormError('track-error', 'Please add and select an account first.');
     return;
   }
@@ -1246,7 +1299,7 @@ async function handleSaveTransaction() {
     return;
   }
 
-  const account = getAccountById(accountId);
+  const account = getVisibleAccountById(accountId);
   if (!account) {
     showFormError('track-error', 'Selected account not found.');
     return;
@@ -2302,15 +2355,22 @@ function renderDashboardPage() {
 
   if (!titleEl || !balanceEl) return;
 
-  const selectedAcc = state.selectedAccountId === 'all' ? null : getAccountById(state.selectedAccountId);
+  const visibleAccounts = getVisibleAccounts();
+  const visibleAccountIds = new Set(visibleAccounts.map((a) => a.id));
+  const selectedAcc = state.selectedAccountId === 'all' ? null : getVisibleAccountById(state.selectedAccountId);
   const now = new Date();
 
   const relevantTxs = state.transactions.filter((tx) => {
     const d = new Date(tx.date);
     const sameMonth = d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
     if (!sameMonth) return false;
-    if (!selectedAcc) return true;
-    return tx.accountId === selectedAcc.id || tx.toAccountId === selectedAcc.id;
+    if (selectedAcc) {
+      return tx.accountId === selectedAcc.id || tx.toAccountId === selectedAcc.id;
+    }
+    if (!tx.accountId && !tx.toAccountId) return true;
+    const fromVisible = tx.accountId ? visibleAccountIds.has(tx.accountId) || !getAccountById(tx.accountId) : false;
+    const toVisible = tx.toAccountId ? visibleAccountIds.has(tx.toAccountId) || !getAccountById(tx.toAccountId) : false;
+    return fromVisible || toVisible;
   });
 
   let monthlyNet = 0;
@@ -2331,7 +2391,7 @@ function renderDashboardPage() {
     titleEl.textContent = 'Total Balance';
     balanceEl.textContent = formatCurrency(getTotalBalance());
     if (badgeEl) {
-      badgeEl.textContent = `${state.accounts.length} account${state.accounts.length === 1 ? '' : 's'}`;
+      badgeEl.textContent = `${visibleAccounts.length} account${visibleAccounts.length === 1 ? '' : 's'}`;
     }
   }
 
@@ -2422,7 +2482,7 @@ function renderDashboardPage() {
           <p class="text-[12px] text-slate-400 mt-1 mb-4">Add an account and track your first income or expense.</p>
           <div class="flex justify-center gap-2">
             ${
-              state.accounts.length === 0
+              visibleAccounts.length === 0
                 ? `<button type="button" onclick="toggleAddAccountModal()" class="bg-[#006e49] text-white text-[12px] font-bold px-4 py-2 rounded-xl inline-flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i> Add Account</button>`
                 : `<button type="button" onclick="toggleTrackModal()" class="bg-[#006e49] text-white text-[12px] font-bold px-4 py-2 rounded-xl inline-flex items-center gap-1.5"><i data-lucide="plus" class="w-4 h-4"></i> Track Transaction</button>`
             }
@@ -3258,43 +3318,54 @@ function renderAccountsPage() {
   const totalBalEl = document.getElementById('accounts-total-balance');
   const totalCountEl = document.getElementById('accounts-total-count');
   const jointTotalEl = document.getElementById('accounts-joint-total');
-  const marcoTotalEl = document.getElementById('accounts-marco-total');
-  const chaiTotalEl = document.getElementById('accounts-chai-total');
+  const personalLabelEl = document.getElementById('accounts-personal-label');
+  const personalTotalEl = document.getElementById('accounts-personal-total');
   const listEl = document.getElementById('accounts-page-list');
 
   if (!listEl) return;
 
+  const visibleAccounts = getVisibleAccounts();
+  const activeUser = state.activeUser;
+  const activeLabel = activeUser ? getMemberLabel(activeUser) : 'Personal';
+
   const totalBalance = getTotalBalance();
-  const jointTotal = state.accounts.filter((a) => a.owner === 'joint').reduce((s, a) => s + a.balance, 0);
-  const marcoTotal = state.accounts.filter((a) => a.owner === 'marco').reduce((s, a) => s + a.balance, 0);
-  const chaiTotal = state.accounts.filter((a) => a.owner === 'chai').reduce((s, a) => s + a.balance, 0);
+  const jointTotal = visibleAccounts.filter((a) => a.owner === 'joint').reduce((s, a) => s + a.balance, 0);
+  const personalTotal = activeUser
+    ? visibleAccounts.filter((a) => a.owner === activeUser).reduce((s, a) => s + a.balance, 0)
+    : 0;
 
   if (totalBalEl) totalBalEl.textContent = formatCurrency(totalBalance);
   if (totalCountEl) {
-    totalCountEl.textContent = `${state.accounts.length} account${state.accounts.length === 1 ? '' : 's'} created`;
+    totalCountEl.textContent = `${visibleAccounts.length} account${visibleAccounts.length === 1 ? '' : 's'} visible`;
   }
   if (jointTotalEl) jointTotalEl.textContent = formatCompactCurrency(jointTotal);
-  if (marcoTotalEl) marcoTotalEl.textContent = formatCompactCurrency(marcoTotal);
-  if (chaiTotalEl) chaiTotalEl.textContent = formatCompactCurrency(chaiTotal);
+  if (personalLabelEl) personalLabelEl.textContent = activeUser ? `${activeLabel} (Private)` : 'Personal';
+  if (personalTotalEl) personalTotalEl.textContent = formatCompactCurrency(personalTotal);
+
+  if (state.accountFilter === 'marco' || state.accountFilter === 'chai') {
+    state.accountFilter = 'personal';
+  }
 
   // Update filter pills
   document.querySelectorAll('.account-filter-btn').forEach((btn) => {
     const f = btn.dataset.filter;
-    if (f === 'all') btn.textContent = `All (${state.accounts.length})`;
+    if (f === 'all') btn.textContent = `All (${visibleAccounts.length})`;
+    if (f === 'personal') btn.textContent = activeUser ? activeLabel : 'Personal';
     const isActive = f === state.accountFilter;
     btn.className = isActive
       ? 'account-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm'
       : 'account-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold';
   });
 
-  const filtered = state.accounts.filter((acc) => {
+  const filtered = visibleAccounts.filter((acc) => {
     if (state.accountFilter === 'all') return true;
-    if (['joint', 'marco', 'chai'].includes(state.accountFilter)) return acc.owner === state.accountFilter;
+    if (state.accountFilter === 'joint') return acc.owner === 'joint';
+    if (state.accountFilter === 'personal') return Boolean(activeUser) && acc.owner === activeUser;
     return acc.type === state.accountFilter;
   });
 
   if (filtered.length === 0) {
-    const isFilteredEmpty = state.accounts.length > 0;
+    const isFilteredEmpty = visibleAccounts.length > 0;
     listEl.innerHTML = `
       <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
         <div class="w-12 h-12 bg-[#e0faee] rounded-2xl flex items-center justify-center mx-auto mb-3">
@@ -3627,6 +3698,330 @@ async function forceRefreshApp() {
 }
 
 // ============================================================================
+// Shared 6-Digit App PIN Lock & Change PIN (Synced via Firebase)
+// ============================================================================
+
+const PIN_LENGTH = 6;
+const PIN_HASH_SALT = 'vault-pin-v1:';
+// Initial shared PIN: 091817 (stored strictly as SHA-256 hash)
+const DEFAULT_APP_PIN_HASH = '0afac9ddbc0a3a11829a5e5e82fc5262b1bea51bd1763db12c6bc2459d2dba1f';
+
+let activePinHash = DEFAULT_APP_PIN_HASH;
+let isPinUnlocked = false;
+let pinEntry = '';
+let pinChecking = false;
+let pinFailedAttempts = 0;
+let pinLockoutUntil = 0;
+let pinCooldownTimer = null;
+
+function sha256FallbackHex(ascii) {
+  const rightRotate = (value, amount) => (value >>> amount) | (value << (32 - amount));
+  const maxWord = Math.pow(2, 32);
+  let result = '';
+  const words = [];
+  const asciiBitLength = ascii.length * 8;
+  const hash = [];
+  const k = [];
+  let primeCounter = 0;
+  const isComposite = {};
+
+  for (let candidate = 2; primeCounter < 64; candidate++) {
+    if (!isComposite[candidate]) {
+      for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+      hash[primeCounter] = (Math.pow(candidate, 0.5) * maxWord) | 0;
+      k[primeCounter++] = (Math.pow(candidate, 1 / 3) * maxWord) | 0;
+    }
+  }
+
+  ascii += '\x80';
+  while ((ascii.length % 64) - 56) ascii += '\x00';
+  for (let i = 0; i < ascii.length; i++) {
+    const j = ascii.charCodeAt(i);
+    words[i >> 2] |= j << (((3 - i) % 4) * 8);
+  }
+  words[words.length] = (asciiBitLength / maxWord) | 0;
+  words[words.length] = asciiBitLength;
+
+  for (let j = 0; j < words.length; ) {
+    const w = words.slice(j, (j += 16));
+    const oldHash = hash.slice(0);
+    for (let i = 0; i < 64; i++) {
+      const w15 = w[i - 15];
+      const w2 = w[i - 2];
+      const a = hash[0];
+      const e = hash[4];
+      const temp1 =
+        hash[7] +
+        (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
+        ((e & hash[5]) ^ (~e & hash[6])) +
+        k[i] +
+        (w[i] =
+          i < 16
+            ? w[i]
+            : (w[i - 16] +
+                (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
+                w[i - 7] +
+                (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) |
+              0);
+      const temp2 =
+        (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
+        ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+      hash.unshift((temp1 + temp2) | 0);
+      hash[4] = (hash[4] + temp1) | 0;
+      hash.pop();
+    }
+    for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+  }
+
+  for (let i = 0; i < 8; i++) {
+    for (let j = 3; j + 1; j--) {
+      const b = (hash[i] >> (j * 8)) & 255;
+      result += (b < 16 ? '0' : '') + b.toString(16);
+    }
+  }
+  return result;
+}
+
+async function hashPin(pin) {
+  const input = `${PIN_HASH_SALT}${pin}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+    try {
+      const bytes = new TextEncoder().encode(input);
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    } catch {
+      // Fall back to pure-JS SHA-256 below
+    }
+  }
+  return sha256FallbackHex(input);
+}
+
+function setPinLockError(msg) {
+  const errEl = document.getElementById('pin-lock-error');
+  if (errEl) errEl.textContent = msg || '';
+}
+
+function renderPinDots(status = 'normal') {
+  const dots = document.querySelectorAll('#pin-dots .pin-dot');
+  dots.forEach((dot, idx) => {
+    const filled = idx < pinEntry.length;
+    if (status === 'error') {
+      dot.className = 'pin-dot w-3.5 h-3.5 rounded-full border-2 border-[#c93b32] bg-[#c93b32] transition-all duration-150';
+    } else if (status === 'success') {
+      dot.className = 'pin-dot w-3.5 h-3.5 rounded-full border-2 border-[#00895c] bg-[#00895c] scale-110 transition-all duration-150';
+    } else if (filled) {
+      dot.className = 'pin-dot w-3.5 h-3.5 rounded-full border-2 border-[#006e49] bg-[#006e49] scale-110 transition-all duration-150';
+    } else {
+      dot.className = 'pin-dot w-3.5 h-3.5 rounded-full border-2 border-slate-300 bg-transparent transition-all duration-150';
+    }
+  });
+}
+
+function updatePinCooldownMessage() {
+  const remainingSec = Math.ceil((pinLockoutUntil - Date.now()) / 1000);
+  if (remainingSec > 0) {
+    setPinLockError(`Too many attempts. Try again in ${remainingSec}s.`);
+  } else {
+    clearInterval(pinCooldownTimer);
+    pinCooldownTimer = null;
+    pinLockoutUntil = 0;
+    pinFailedAttempts = 0;
+    setPinLockError('');
+  }
+}
+
+function appendPinDigit(digit) {
+  if (isPinUnlocked || pinChecking) return;
+  if (pinLockoutUntil > Date.now()) {
+    updatePinCooldownMessage();
+    return;
+  }
+  if (!/^\d$/.test(String(digit))) return;
+  if (pinEntry.length >= PIN_LENGTH) return;
+
+  pinEntry += String(digit);
+  setPinLockError('');
+  renderPinDots('normal');
+
+  if (pinEntry.length === PIN_LENGTH) {
+    pinChecking = true;
+    setTimeout(() => {
+      verifyPinEntry();
+    }, 110);
+  }
+}
+
+function deletePinDigit() {
+  if (isPinUnlocked || pinChecking) return;
+  if (pinEntry.length === 0) return;
+  pinEntry = pinEntry.slice(0, -1);
+  setPinLockError('');
+  renderPinDots('normal');
+}
+
+function clearPinEntry() {
+  if (isPinUnlocked || pinChecking) return;
+  pinEntry = '';
+  setPinLockError('');
+  renderPinDots('normal');
+}
+
+async function verifyPinEntry() {
+  const attempt = pinEntry;
+  const enteredHash = await hashPin(attempt);
+
+  if (enteredHash === activePinHash) {
+    pinFailedAttempts = 0;
+    pinLockoutUntil = 0;
+    renderPinDots('success');
+    const badge = document.getElementById('pin-lock-badge');
+    if (badge) {
+      badge.innerHTML = `<i data-lucide="unlock" class="w-5 h-5"></i>`;
+      refreshIcons();
+    }
+    setTimeout(() => {
+      unlockApp();
+    }, 160);
+  } else {
+    pinFailedAttempts += 1;
+    renderPinDots('error');
+    const dotsWrap = document.getElementById('pin-dots');
+    if (dotsWrap) {
+      dotsWrap.classList.remove('pin-shake');
+      void dotsWrap.offsetWidth;
+      dotsWrap.classList.add('pin-shake');
+    }
+
+    if (pinFailedAttempts >= 5) {
+      pinLockoutUntil = Date.now() + 15000;
+      updatePinCooldownMessage();
+      clearInterval(pinCooldownTimer);
+      pinCooldownTimer = setInterval(updatePinCooldownMessage, 500);
+    } else {
+      setPinLockError('Incorrect PIN. Please try again.');
+    }
+
+    setTimeout(() => {
+      pinEntry = '';
+      pinChecking = false;
+      renderPinDots('normal');
+    }, 420);
+  }
+}
+
+function unlockApp() {
+  isPinUnlocked = true;
+  pinEntry = '';
+  pinChecking = false;
+  const overlay = document.getElementById('pin-lock-overlay');
+  if (!overlay) return;
+  overlay.classList.add('opacity-0', 'pointer-events-none');
+  setTimeout(() => {
+    if (isPinUnlocked) overlay.classList.add('hidden');
+  }, 260);
+}
+
+function lockApp() {
+  isPinUnlocked = false;
+  pinEntry = '';
+  pinChecking = false;
+  setPinLockError('');
+  const badge = document.getElementById('pin-lock-badge');
+  if (badge) {
+    badge.innerHTML = `<i data-lucide="lock" class="w-5 h-5"></i>`;
+  }
+  renderPinDots('normal');
+  const overlay = document.getElementById('pin-lock-overlay');
+  if (overlay) {
+    overlay.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+  }
+  refreshIcons();
+}
+
+function openChangePinModal() {
+  showFormError('change-pin-error', '');
+  ['current-pin-input', 'new-pin-input', 'confirm-pin-input'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  openSheet('change-pin-modal', 'change-pin-backdrop');
+  setTimeout(() => document.getElementById('current-pin-input')?.focus(), 180);
+}
+
+function closeChangePinModal() {
+  closeSheet('change-pin-modal', 'change-pin-backdrop');
+}
+
+async function handleChangePin() {
+  const currentPin = (document.getElementById('current-pin-input')?.value || '').trim();
+  const newPin = (document.getElementById('new-pin-input')?.value || '').trim();
+  const confirmPin = (document.getElementById('confirm-pin-input')?.value || '').trim();
+
+  if (!/^\d{6}$/.test(currentPin)) {
+    showFormError('change-pin-error', 'Enter your current 6-digit PIN.');
+    return;
+  }
+  const currentHash = await hashPin(currentPin);
+  if (currentHash !== activePinHash) {
+    showFormError('change-pin-error', 'Current PIN is incorrect.');
+    return;
+  }
+  if (!/^\d{6}$/.test(newPin)) {
+    showFormError('change-pin-error', 'New PIN must be exactly 6 digits (0–9).');
+    return;
+  }
+  if (newPin !== confirmPin) {
+    showFormError('change-pin-error', 'New PIN and confirmation do not match.');
+    return;
+  }
+
+  const newHash = await hashPin(newPin);
+  const fb = getFirebaseClient();
+  const pinDocId = fb.PIN_DOC_ID || '__vault_pin__';
+  const ok = await commitFirestoreOps(
+    [
+      {
+        type: 'set',
+        collection: 'activities',
+        id: pinDocId,
+        data: {
+          pinHash: newHash,
+          updatedAt: new Date(),
+          updatedBy: state.activeUser || 'household',
+        },
+      },
+    ],
+    'change-pin-error'
+  );
+  if (!ok) return;
+
+  activePinHash = newHash;
+  showFormError('change-pin-error', '');
+  closeChangePinModal();
+  showToast('Shared 6-digit PIN updated');
+}
+
+// Desktop keyboard support while PIN lock screen is active
+window.addEventListener('keydown', (e) => {
+  if (isPinUnlocked) return;
+  const overlay = document.getElementById('pin-lock-overlay');
+  if (!overlay || overlay.classList.contains('hidden')) return;
+
+  if (e.key >= '0' && e.key <= '9') {
+    e.preventDefault();
+    appendPinDigit(e.key);
+  } else if (e.key === 'Backspace') {
+    e.preventDefault();
+    deletePinDigit();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    clearPinEntry();
+  }
+});
+
+// ============================================================================
 // Boot
 // ============================================================================
 
@@ -3648,8 +4043,10 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   refreshIcons();
+  renderPinDots('normal');
   renderHeaderUser();
   setTrackType('expense');
+  syncOwnerSelects();
   syncAccountSelects();
   renderSavingsDrawer();
   syncInstallAppUi();
