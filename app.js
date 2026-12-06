@@ -135,10 +135,16 @@ function createInitialState() {
   };
 }
 
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v9';
+
 let state = createInitialState();
 let toastTimer = null;
 let firebaseUnsubscribe = null;
 let firebaseLoadedCollections = new Set();
+let isInitialFirebaseSynced = false;
+let isRefreshingView = false;
+let isSkeletonShown = false;
+const loadedPageHtml = {};
 
 // ============================================================================
 // Real-Time Firebase Sync Engine
@@ -255,10 +261,14 @@ function applyRealtimeCollection(name, items) {
 
   firebaseLoadedCollections.add(name);
   if (firebaseLoadedCollections.size >= 5) {
+    isInitialFirebaseSynced = true;
     updateFirebaseStatusBanner('synced');
   }
 
-  renderCurrentPage();
+  if (isInitialFirebaseSynced && !isRefreshingView) {
+    mountActivePageHtmlIfNeeded();
+    renderCurrentPage();
+  }
 }
 
 function startFirebaseRealtimeSync() {
@@ -273,7 +283,9 @@ function startFirebaseRealtimeSync() {
   }
 
   firebaseLoadedCollections = new Set();
-  updateFirebaseStatusBanner('connecting', 'Syncing live data from Firebase...');
+  if (!isInitialFirebaseSynced) {
+    updateFirebaseStatusBanner('connecting', 'Syncing live data from Firebase...');
+  }
 
   firebaseUnsubscribe = window.VaultFirebase.subscribeAll({
     onCollection: (name, items) => {
@@ -284,6 +296,9 @@ function startFirebaseRealtimeSync() {
     },
     onError: (name, error) => {
       console.error(`Firestore real-time error (${name}):`, error);
+      isInitialFirebaseSynced = true;
+      mountActivePageHtmlIfNeeded();
+      renderCurrentPage();
       updateFirebaseStatusBanner('error', formatFirebaseError(error));
     },
   });
@@ -3751,6 +3766,203 @@ function renderCalendarPage() {
 }
 
 // ============================================================================
+// Skeletal Loading Templates (Matched Per Page)
+// ============================================================================
+
+function getPageSkeletonHtml(pageName) {
+  if (pageName === 'dashboard') {
+    return `
+      <div class="vault-skeleton px-4 py-4 space-y-4 mx-auto w-full pb-24" aria-busy="true" aria-label="Loading Dashboard">
+        <div class="bg-[#1e2e38] rounded-2xl p-5 shadow-md space-y-4">
+          <div class="flex items-center justify-between">
+            <div class="h-3.5 w-32 rounded-full skeleton-shimmer-dark"></div>
+            <div class="h-5 w-12 rounded-full skeleton-shimmer-dark"></div>
+          </div>
+          <div class="h-9 w-44 rounded-xl skeleton-shimmer-dark"></div>
+          <div class="h-3.5 w-28 rounded-full skeleton-shimmer-dark"></div>
+          <div class="flex gap-3 pt-2">
+            <div class="flex-1 h-10 rounded-xl skeleton-shimmer-dark"></div>
+            <div class="flex-1 h-10 rounded-xl skeleton-shimmer-dark"></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-6 gap-1 pt-2 pb-1">
+          ${Array(6)
+            .fill(0)
+            .map(
+              () => `
+            <div class="flex flex-col items-center gap-1.5">
+              <div class="w-10 h-10 rounded-[14px] skeleton-shimmer"></div>
+              <div class="h-2.5 w-9 rounded-full skeleton-shimmer"></div>
+            </div>`
+            )
+            .join('')}
+        </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="flex -space-x-2">
+              <div class="w-10 h-10 rounded-full skeleton-shimmer border-2 border-white"></div>
+              <div class="w-10 h-10 rounded-full skeleton-shimmer border-2 border-white"></div>
+            </div>
+            <div class="space-y-2">
+              <div class="h-3.5 w-28 rounded-full skeleton-shimmer"></div>
+              <div class="h-2.5 w-40 rounded-full skeleton-shimmer"></div>
+            </div>
+          </div>
+          <div class="h-4 w-14 rounded-full skeleton-shimmer"></div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3.5">
+          <div class="flex items-center justify-between">
+            <div class="h-4 w-36 rounded-full skeleton-shimmer"></div>
+            <div class="h-3 w-12 rounded-full skeleton-shimmer"></div>
+          </div>
+          ${Array(3)
+            .fill(0)
+            .map(
+              () => `
+            <div class="flex items-center justify-between py-1">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-[14px] skeleton-shimmer shrink-0"></div>
+                <div class="space-y-2">
+                  <div class="h-3.5 w-32 rounded-full skeleton-shimmer"></div>
+                  <div class="h-2.5 w-24 rounded-full skeleton-shimmer"></div>
+                </div>
+              </div>
+              <div class="h-3.5 w-16 rounded-full skeleton-shimmer"></div>
+            </div>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  if (pageName === 'calendar') {
+    return `
+      <div class="vault-skeleton px-4 py-4 space-y-4 mx-auto w-full pb-24" aria-busy="true" aria-label="Loading Calendar">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-200">
+          <div class="h-4 w-24 rounded-full skeleton-shimmer"></div>
+          <div class="flex gap-2">
+            <div class="h-7 w-14 rounded-xl skeleton-shimmer"></div>
+            <div class="h-7 w-20 rounded-xl skeleton-shimmer"></div>
+          </div>
+        </div>
+        <div class="bg-[#1e2e38] rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="w-8 h-8 rounded-xl skeleton-shimmer-dark"></div>
+            <div class="h-4 w-32 rounded-full skeleton-shimmer-dark"></div>
+            <div class="w-8 h-8 rounded-xl skeleton-shimmer-dark"></div>
+          </div>
+          <div class="grid grid-cols-3 gap-2 pt-2">
+            <div class="h-14 rounded-xl skeleton-shimmer-dark"></div>
+            <div class="h-14 rounded-xl skeleton-shimmer-dark"></div>
+            <div class="h-14 rounded-xl skeleton-shimmer-dark"></div>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
+          <div class="grid grid-cols-7 gap-1.5">
+            ${Array(35)
+              .fill(0)
+              .map(() => `<div class="h-10 rounded-xl skeleton-shimmer"></div>`)
+              .join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (pageName === 'bills') {
+    return `
+      <div class="vault-skeleton px-4 py-4 space-y-4 mx-auto w-full pb-24" aria-busy="true" aria-label="Loading Bills">
+        <div class="flex items-center justify-between">
+          <div class="h-5 w-16 rounded-full skeleton-shimmer"></div>
+          <div class="h-9 w-36 rounded-xl skeleton-shimmer"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-white rounded-2xl p-4 border border-slate-100 space-y-2.5">
+            <div class="h-3 w-20 rounded-full skeleton-shimmer"></div>
+            <div class="h-6 w-24 rounded-lg skeleton-shimmer"></div>
+          </div>
+          <div class="bg-white rounded-2xl p-4 border border-slate-100 space-y-2.5">
+            <div class="h-3 w-20 rounded-full skeleton-shimmer"></div>
+            <div class="h-6 w-24 rounded-lg skeleton-shimmer"></div>
+          </div>
+        </div>
+        <div class="bg-[#1e2e38] rounded-2xl p-4 space-y-3">
+          <div class="h-3.5 w-32 rounded-full skeleton-shimmer-dark"></div>
+          <div class="h-2.5 w-full rounded-full skeleton-shimmer-dark"></div>
+        </div>
+        ${Array(3)
+          .fill(0)
+          .map(
+            () => `
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-[16px] skeleton-shimmer"></div>
+                <div class="space-y-2">
+                  <div class="h-3.5 w-32 rounded-full skeleton-shimmer"></div>
+                  <div class="h-2.5 w-24 rounded-full skeleton-shimmer"></div>
+                </div>
+              </div>
+              <div class="h-4 w-16 rounded-full skeleton-shimmer"></div>
+            </div>
+          </div>`
+          )
+          .join('')}
+      </div>
+    `;
+  }
+
+  // Accounts, Goals, Activity generic polished card skeleton
+  return `
+    <div class="vault-skeleton px-4 py-4 space-y-4 mx-auto w-full pb-24" aria-busy="true" aria-label="Loading">
+      <div class="flex items-center justify-between">
+        <div class="h-5 w-28 rounded-full skeleton-shimmer"></div>
+        <div class="h-8 w-24 rounded-xl skeleton-shimmer"></div>
+      </div>
+      <div class="flex gap-2">
+        <div class="h-7 w-16 rounded-full skeleton-shimmer"></div>
+        <div class="h-7 w-16 rounded-full skeleton-shimmer"></div>
+        <div class="h-7 w-20 rounded-full skeleton-shimmer"></div>
+      </div>
+      ${Array(4)
+        .fill(0)
+        .map(
+          () => `
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 flex-1">
+            <div class="w-11 h-11 rounded-[16px] skeleton-shimmer shrink-0"></div>
+            <div class="space-y-2 flex-1">
+              <div class="h-3.5 w-36 rounded-full skeleton-shimmer"></div>
+              <div class="h-2.5 w-28 rounded-full skeleton-shimmer"></div>
+            </div>
+          </div>
+          <div class="h-4 w-16 rounded-full skeleton-shimmer shrink-0"></div>
+        </div>`
+        )
+        .join('')}
+    </div>
+  `;
+}
+
+function showPageSkeleton(pageName) {
+  const mainEl = document.getElementById('app-content');
+  if (!mainEl) return;
+  isSkeletonShown = true;
+  mainEl.innerHTML = getPageSkeletonHtml(pageName);
+}
+
+function mountActivePageHtmlIfNeeded() {
+  if (!isSkeletonShown) return;
+  const html = loadedPageHtml[state.currentPage];
+  const mainEl = document.getElementById('app-content');
+  if (mainEl && html) {
+    mainEl.innerHTML = html;
+    isSkeletonShown = false;
+  }
+}
+
+// ============================================================================
 // Page Navigation & Loading
 // ============================================================================
 
@@ -3768,79 +3980,96 @@ function navigateTo(pageName) {
   loadPage(pageName, PAGE_TITLES[pageName] || 'Dashboard', navEl);
 }
 
-async function loadPage(pageName, title, element) {
-  state.currentPage = pageName;
-  try {
-    const response = await fetch(`./${pageName}.html`);
-    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-    const html = await response.text();
+function updateActiveNavStyles(element) {
+  document.querySelectorAll('.nav-item').forEach((item) => {
+    item.classList.remove('text-[#006e49]', 'active-nav');
+    item.classList.add('text-slate-400', 'hover:text-slate-600');
 
-    document.getElementById('app-content').innerHTML = html;
-    document.getElementById('header-title').textContent = title;
-
-    // Update nav styles
-    document.querySelectorAll('.nav-item').forEach((item) => {
-      item.classList.remove('text-[#006e49]', 'active-nav');
-      item.classList.add('text-slate-400', 'hover:text-slate-600');
-
-      const indicator = item.querySelector('.nav-indicator');
-      if (indicator) {
-        indicator.classList.remove('opacity-100', 'scale-x-100');
-        indicator.classList.add('opacity-0', 'scale-x-0');
-      }
-
-      const pill = item.querySelector('.nav-pill');
-      if (pill) {
-        pill.classList.remove('bg-[#e0faee]', 'ring-1', 'ring-[#b7efd7]');
-        pill.classList.add('bg-transparent', 'group-hover:bg-slate-100');
-      }
-
-      const icon = item.querySelector('.nav-icon');
-      if (icon) {
-        icon.classList.remove('stroke-[2.25]');
-        icon.classList.add('stroke-[1.85]');
-      }
-
-      const label = item.querySelector('.nav-label');
-      if (label) {
-        label.classList.remove('font-bold');
-        label.classList.add('font-semibold');
-      }
-    });
-
-    if (element) {
-      element.classList.remove('text-slate-400', 'hover:text-slate-600');
-      element.classList.add('text-[#006e49]', 'active-nav');
-
-      const indicator = element.querySelector('.nav-indicator');
-      if (indicator) {
-        indicator.classList.remove('opacity-0', 'scale-x-0');
-        indicator.classList.add('opacity-100', 'scale-x-100');
-      }
-
-      const pill = element.querySelector('.nav-pill');
-      if (pill) {
-        pill.classList.remove('bg-transparent', 'group-hover:bg-slate-100');
-        pill.classList.add('bg-[#e0faee]', 'ring-1', 'ring-[#b7efd7]');
-      }
-
-      const icon = element.querySelector('.nav-icon');
-      if (icon) {
-        icon.classList.remove('stroke-[1.85]');
-        icon.classList.add('stroke-[2.25]');
-      }
-
-      const label = element.querySelector('.nav-label');
-      if (label) {
-        label.classList.remove('font-semibold');
-        label.classList.add('font-bold');
-      }
+    const indicator = item.querySelector('.nav-indicator');
+    if (indicator) {
+      indicator.classList.remove('opacity-100', 'scale-x-100');
+      indicator.classList.add('opacity-0', 'scale-x-0');
     }
 
-    syncHeaderAccountsShortcut();
-    renderCurrentPage();
+    const pill = item.querySelector('.nav-pill');
+    if (pill) {
+      pill.classList.remove('bg-[#e0faee]', 'ring-1', 'ring-[#b7efd7]');
+      pill.classList.add('bg-transparent', 'group-hover:bg-slate-100');
+    }
+
+    const icon = item.querySelector('.nav-icon');
+    if (icon) {
+      icon.classList.remove('stroke-[2.25]');
+      icon.classList.add('stroke-[1.85]');
+    }
+
+    const label = item.querySelector('.nav-label');
+    if (label) {
+      label.classList.remove('font-bold');
+      label.classList.add('font-semibold');
+    }
+  });
+
+  if (element) {
+    element.classList.remove('text-slate-400', 'hover:text-slate-600');
+    element.classList.add('text-[#006e49]', 'active-nav');
+
+    const indicator = element.querySelector('.nav-indicator');
+    if (indicator) {
+      indicator.classList.remove('opacity-0', 'scale-x-0');
+      indicator.classList.add('opacity-100', 'scale-x-100');
+    }
+
+    const pill = element.querySelector('.nav-pill');
+    if (pill) {
+      pill.classList.remove('bg-transparent', 'group-hover:bg-slate-100');
+      pill.classList.add('bg-[#e0faee]', 'ring-1', 'ring-[#b7efd7]');
+    }
+
+    const icon = element.querySelector('.nav-icon');
+    if (icon) {
+      icon.classList.remove('stroke-[1.85]');
+      icon.classList.add('stroke-[2.25]');
+    }
+
+    const label = element.querySelector('.nav-label');
+    if (label) {
+      label.classList.remove('font-semibold');
+      label.classList.add('font-bold');
+    }
+  }
+}
+
+async function loadPage(pageName, title, element, options = {}) {
+  const { forceFresh = false } = options;
+  state.currentPage = pageName;
+  document.getElementById('header-title').textContent = title;
+  updateActiveNavStyles(element);
+  syncHeaderAccountsShortcut();
+
+  const shouldShowSkeleton = !isInitialFirebaseSynced || isRefreshingView || !loadedPageHtml[pageName] || forceFresh;
+  if (shouldShowSkeleton) {
+    showPageSkeleton(pageName);
+  }
+
+  try {
+    const fetchOpts = forceFresh ? { cache: 'no-cache' } : {};
+    const response = await fetch(`./${pageName}.html`, fetchOpts);
+    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+    const html = await response.text();
+    loadedPageHtml[pageName] = html;
+
+    // Guard against stale navigation finishing out of order
+    if (state.currentPage !== pageName) return;
+
+    if (isInitialFirebaseSynced && !isRefreshingView) {
+      document.getElementById('app-content').innerHTML = html;
+      isSkeletonShown = false;
+      renderCurrentPage();
+    }
   } catch (error) {
     console.error('Error loading page:', error);
+    isSkeletonShown = false;
     document.getElementById('app-content').innerHTML = `
       <div class="flex flex-col items-center justify-center h-full p-6 text-center text-slate-500">
         <p class="font-bold text-slate-700 mb-1">Could not load ${escapeHtml(title)}</p>
@@ -3848,6 +4077,232 @@ async function loadPage(pageName, title, element) {
       </div>
     `;
   }
+}
+
+// ============================================================================
+// Pull-to-Refresh & Automatic Web / PWA Update Detection
+// ============================================================================
+
+const PTR_THRESHOLD_PX = 56;
+const PTR_MAX_PX = 88;
+let ptrPullDistance = 0;
+let ptrStartX = 0;
+let ptrStartY = 0;
+let ptrDragging = false;
+let ptrIsRefreshing = false;
+
+function hasAnyOpenOverlay() {
+  const pinOverlay = document.getElementById('pin-lock-overlay');
+  if (pinOverlay && !pinOverlay.classList.contains('hidden')) return true;
+  const userOverlay = document.getElementById('user-picker-overlay');
+  if (userOverlay && !userOverlay.classList.contains('hidden')) return true;
+  return Array.from(document.querySelectorAll('[id$="-modal"], [id$="-drawer"]')).some(
+    (el) => !el.classList.contains('translate-y-full') && !el.classList.contains('hidden')
+  );
+}
+
+function setPtrVisual(heightPx, stateMode, text) {
+  const indicator = document.getElementById('ptr-indicator');
+  const pill = document.getElementById('ptr-pill');
+  const iconWrap = document.getElementById('ptr-icon-wrap');
+  const icon = document.getElementById('ptr-icon');
+  const label = document.getElementById('ptr-text');
+  if (!indicator) return;
+
+  indicator.style.height = `${Math.max(0, Math.round(heightPx))}px`;
+  if (label && text !== undefined) label.textContent = text;
+
+  if (stateMode === 'refreshing') {
+    if (pill) pill.className = 'inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#e0faee] border border-[#b7efd7] shadow-sm text-[11px] font-bold text-[#006e49] transition-colors';
+    if (iconWrap) iconWrap.style.transform = 'rotate(0deg)';
+    if (icon) {
+      icon.setAttribute('data-lucide', 'loader-2');
+      icon.className = 'w-3.5 h-3.5 text-[#006e49] animate-spin';
+      refreshIcons();
+    }
+  } else if (stateMode === 'ready') {
+    if (pill) pill.className = 'inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#006e49] border border-[#006e49] shadow-sm text-[11px] font-bold text-white transition-colors';
+    if (iconWrap) iconWrap.style.transform = 'rotate(180deg)';
+    if (icon) {
+      icon.setAttribute('data-lucide', 'arrow-down');
+      icon.className = 'w-3.5 h-3.5 text-white';
+      refreshIcons();
+    }
+  } else {
+    if (pill) pill.className = 'inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-slate-200/80 shadow-sm text-[11px] font-bold text-slate-600 transition-colors';
+    const progress = Math.min(1, heightPx / PTR_THRESHOLD_PX);
+    if (iconWrap) iconWrap.style.transform = `rotate(${Math.round(progress * 180)}deg)`;
+    if (icon && icon.getAttribute('data-lucide') !== 'arrow-down') {
+      icon.setAttribute('data-lucide', 'arrow-down');
+      icon.className = 'w-3.5 h-3.5 text-[#006e49]';
+      refreshIcons();
+    }
+  }
+}
+
+async function checkForPwaUpdate() {
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) {
+        await reg.update().catch(() => {});
+        if (reg.waiting || reg.installing) {
+          return true;
+        }
+      }
+    }
+  } catch {
+    // Ignore SW update check errors
+  }
+
+  try {
+    const res = await fetch(`./sw.js?_check=${Date.now()}`, { cache: 'no-store' });
+    if (res.ok) {
+      const text = await res.text();
+      const match = text.match(/CACHE_NAME\s*=\s*['"]([^'"]+)['"]/);
+      if (match && match[1] && match[1] !== APP_SHELL_CACHE_VERSION) {
+        return true;
+      }
+    }
+  } catch {
+    // Offline or unreachable; skip version reload
+  }
+  return false;
+}
+
+async function performAppRefresh() {
+  if (ptrIsRefreshing) return;
+  ptrIsRefreshing = true;
+  isRefreshingView = true;
+
+  const indicator = document.getElementById('ptr-indicator');
+  if (indicator) indicator.style.transition = 'height 0.2s ease-out';
+  setPtrVisual(52, 'refreshing', 'Checking for updates...');
+  showPageSkeleton(state.currentPage);
+
+  try {
+    // 1. Check whether a newer web / PWA release has been deployed
+    const hasNewVersion = await checkForPwaUpdate();
+    if (hasNewVersion) {
+      setPtrVisual(52, 'refreshing', 'New update found! Reloading...');
+      await forceRefreshApp();
+      return;
+    }
+
+    // 2. Refresh live Firestore data directly from server + reload current page template
+    const tasks = [];
+    if (window.VaultFirebase && typeof window.VaultFirebase.refreshFromServer === 'function') {
+      tasks.push(
+        window.VaultFirebase.refreshFromServer().then(({ collections, pinHash }) => {
+          if (pinHash !== undefined) activePinHash = pinHash || DEFAULT_APP_PIN_HASH;
+          Object.entries(collections).forEach(([name, items]) => {
+            applyRealtimeCollection(name, items);
+          });
+        })
+      );
+    }
+
+    const pageName = state.currentPage;
+    tasks.push(
+      fetch(`./${pageName}.html`, { cache: 'no-cache' })
+        .then((res) => (res.ok ? res.text() : null))
+        .then((html) => {
+          if (html) loadedPageHtml[pageName] = html;
+        })
+        .catch(() => {})
+    );
+
+    // Ensure skeleton shimmer is visible briefly so refresh feels responsive, not janky
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 350));
+    await Promise.all([...tasks, minDelay]);
+
+    isInitialFirebaseSynced = true;
+    isRefreshingView = false;
+    mountActivePageHtmlIfNeeded();
+    renderCurrentPage();
+    updateFirebaseStatusBanner('synced');
+    showToast('Synced & up to date');
+  } catch (err) {
+    console.error('Pull-to-refresh error:', err);
+    isRefreshingView = false;
+    mountActivePageHtmlIfNeeded();
+    renderCurrentPage();
+    showToast(formatFirebaseError(err));
+  } finally {
+    ptrIsRefreshing = false;
+    ptrPullDistance = 0;
+    setPtrVisual(0, 'idle', 'Pull down to refresh');
+  }
+}
+
+function initPullToRefresh() {
+  const mainEl = document.getElementById('app-content');
+  const indicator = document.getElementById('ptr-indicator');
+  if (!mainEl || !indicator) return;
+
+  mainEl.addEventListener(
+    'touchstart',
+    (e) => {
+      if (ptrIsRefreshing || hasAnyOpenOverlay()) return;
+      if (mainEl.scrollTop > 0) return;
+      if (!e.touches || e.touches.length !== 1) return;
+      ptrStartX = e.touches[0].clientX;
+      ptrStartY = e.touches[0].clientY;
+      ptrPullDistance = 0;
+      ptrDragging = true;
+      indicator.style.transition = 'none';
+    },
+    { passive: true }
+  );
+
+  mainEl.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!ptrDragging || ptrIsRefreshing || !e.touches || e.touches.length !== 1) return;
+      if (mainEl.scrollTop > 0) {
+        ptrDragging = false;
+        setPtrVisual(0, 'idle', 'Pull down to refresh');
+        return;
+      }
+
+      const dx = e.touches[0].clientX - ptrStartX;
+      const dy = e.touches[0].clientY - ptrStartY;
+
+      // Ignore horizontal swipes (e.g. scrolling filter pills) or upward scrolls
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) {
+        if (ptrPullDistance > 0) {
+          ptrPullDistance = 0;
+          setPtrVisual(0, 'idle', 'Pull down to refresh');
+        }
+        return;
+      }
+
+      if (e.cancelable) e.preventDefault();
+      ptrPullDistance = Math.min(PTR_MAX_PX, dy * 0.48);
+      if (ptrPullDistance >= PTR_THRESHOLD_PX) {
+        setPtrVisual(ptrPullDistance, 'ready', 'Release to check updates');
+      } else {
+        setPtrVisual(ptrPullDistance, 'idle', 'Pull down to refresh');
+      }
+    },
+    { passive: false }
+  );
+
+  const finishPull = () => {
+    if (!ptrDragging) return;
+    ptrDragging = false;
+    indicator.style.transition = 'height 0.2s ease-out';
+
+    if (ptrPullDistance >= PTR_THRESHOLD_PX) {
+      performAppRefresh();
+    } else {
+      ptrPullDistance = 0;
+      setPtrVisual(0, 'idle', 'Pull down to refresh');
+    }
+  };
+
+  mainEl.addEventListener('touchend', finishPull, { passive: true });
+  mainEl.addEventListener('touchcancel', finishPull, { passive: true });
 }
 
 // ============================================================================
@@ -4351,6 +4806,7 @@ window.addEventListener('DOMContentLoaded', () => {
   renderSavingsDrawer();
   syncInstallAppUi();
   registerServiceWorker();
+  initPullToRefresh();
   if (!state.activeUser) {
     openUserPicker(false);
   }
@@ -4364,6 +4820,15 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   startFirebaseRealtimeSync();
+
+  // Safety fallback so slow/offline networks never leave the user stuck on a skeleton
+  setTimeout(() => {
+    if (!isInitialFirebaseSynced) {
+      isInitialFirebaseSynced = true;
+      mountActivePageHtmlIfNeeded();
+      renderCurrentPage();
+    }
+  }, 6000);
 
   if (wasForceRefreshed) {
     showToast('Vault refreshed to latest version');

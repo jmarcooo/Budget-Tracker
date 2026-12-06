@@ -15,6 +15,7 @@ import {
   onSnapshot,
   writeBatch,
   getDocs,
+  getDocsFromServer,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
@@ -177,6 +178,31 @@ async function clearAllCollections() {
   await commitOperations(deleteOps);
 }
 
+/**
+ * Fetch fresh snapshots directly from Firestore servers (bypassing cache)
+ * for pull-to-refresh verification.
+ */
+async function refreshFromServer() {
+  const results = {};
+  let pinHash = null;
+
+  await Promise.all(
+    COLLECTIONS.map(async (name) => {
+      const snap = await getDocsFromServer(collection(db, name));
+      const items = snap.docs.map(normalizeDocData);
+      if (name === 'activities') {
+        const pinDoc = items.find((d) => d.id === PIN_DOC_ID);
+        pinHash = pinDoc?.pinHash || null;
+        results[name] = items.filter((d) => d.id !== PIN_DOC_ID);
+      } else {
+        results[name] = items;
+      }
+    })
+  );
+
+  return { collections: results, pinHash };
+}
+
 window.VaultFirebase = {
   app,
   db,
@@ -187,6 +213,7 @@ window.VaultFirebase = {
   PIN_DOC_ID,
   increment,
   subscribeAll,
+  refreshFromServer,
   commitOperations,
   clearAllCollections,
 };
