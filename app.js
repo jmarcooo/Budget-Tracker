@@ -133,11 +133,12 @@ function createInitialState() {
     currentPage: 'dashboard',
     trackType: 'expense',
     activeGoalDepositId: null,
+    activeEditGoalId: null,
     returnToTrackAfterAddAccount: false,
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v10';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v11';
 
 let state = createInitialState();
 let toastTimer = null;
@@ -219,6 +220,44 @@ async function commitFirestoreOps(operations, errorElId = null) {
     if (errorElId) showFormError(errorElId, msg);
     showToast(msg);
     return false;
+  }
+}
+
+const activeSubmitLocks = new Set();
+
+/**
+ * Guard an async form/action handler against rapid double-taps by locking
+ * the action key and disabling the trigger button with a loading spinner
+ * until the Firestore commit finishes.
+ */
+async function runWithSubmitLock(lockKey, buttonSelector, loadingLabel, fn) {
+  if (activeSubmitLocks.has(lockKey)) return;
+  activeSubmitLocks.add(lockKey);
+
+  const btn =
+    typeof buttonSelector === 'string'
+      ? document.querySelector(buttonSelector)
+      : buttonSelector;
+  const origHtml = btn ? btn.innerHTML : null;
+  const origDisabled = btn ? btn.disabled : false;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.classList.add('opacity-60', 'cursor-not-allowed', 'pointer-events-none');
+    btn.innerHTML = `<span class="inline-flex items-center justify-center gap-2"><span class="w-3.5 h-3.5 rounded-full border-2 border-current border-t-transparent animate-spin"></span><span>${escapeHtml(loadingLabel)}</span></span>`;
+  }
+
+  try {
+    return await fn();
+  } finally {
+    if (btn) {
+      btn.disabled = origDisabled;
+      btn.removeAttribute('aria-busy');
+      btn.classList.remove('opacity-60', 'cursor-not-allowed', 'pointer-events-none');
+      if (origHtml !== null) btn.innerHTML = origHtml;
+    }
+    activeSubmitLocks.delete(lockKey);
   }
 }
 
@@ -959,6 +998,8 @@ function syncHeaderAccountsShortcut() {
 }
 
 async function handleCreateAccount() {
+  if (activeSubmitLocks.has('create-account')) return;
+
   const nameInput = document.getElementById('account-name-input');
   const typeSelect = document.getElementById('account-type-select');
   const ownerSelect = document.getElementById('account-owner-select');
@@ -978,54 +1019,56 @@ async function handleCreateAccount() {
     return;
   }
 
-  const account = {
-    id: generateId('acct'),
-    name,
-    type,
-    owner,
-    balance: rawBalance,
-    initialBalance: rawBalance,
-    createdAt: new Date(),
-  };
+  return runWithSubmitLock('create-account', '#add-account-modal button[type="submit"]', 'Saving account...', async () => {
+    const account = {
+      id: generateId('acct'),
+      name,
+      type,
+      owner,
+      balance: rawBalance,
+      initialBalance: rawBalance,
+      createdAt: new Date(),
+    };
 
-  const actor = owner === 'marco' ? 'Marco' : owner === 'chai' ? 'Chai' : 'Both';
-  const ops = [
-    { type: 'set', collection: 'accounts', id: account.id, data: account },
-    buildActivityOp({
-      kind: 'account',
-      actor,
-      messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor === 'Both' ? 'Household' : actor)}</span> created account <span class="font-semibold">${escapeHtml(name)}</span> with <span class="font-bold text-[#00895c]">${formatCurrency(rawBalance)}</span>.`,
-      meta: `${ACCOUNT_TYPE_LABELS[type] || type}`,
-      icon: 'landmark',
-      iconBg: '#e0faee',
-      iconColor: '#006e49',
-    }),
-  ];
+    const actor = owner === 'marco' ? 'Marco' : owner === 'chai' ? 'Chai' : 'Both';
+    const ops = [
+      { type: 'set', collection: 'accounts', id: account.id, data: account },
+      buildActivityOp({
+        kind: 'account',
+        actor,
+        messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor === 'Both' ? 'Household' : actor)}</span> created account <span class="font-semibold">${escapeHtml(name)}</span> with <span class="font-bold text-[#00895c]">${formatCurrency(rawBalance)}</span>.`,
+        meta: `${ACCOUNT_TYPE_LABELS[type] || type}`,
+        icon: 'landmark',
+        iconBg: '#e0faee',
+        iconColor: '#006e49',
+      }),
+    ];
 
-  const ok = await commitFirestoreOps(ops, 'add-account-error');
-  if (!ok) return;
+    const ok = await commitFirestoreOps(ops, 'add-account-error');
+    if (!ok) return;
 
-  // Reset form
-  if (nameInput) nameInput.value = '';
-  if (balanceInput) balanceInput.value = '';
-  if (typeSelect) typeSelect.value = 'savings';
-  if (ownerSelect) ownerSelect.value = 'joint';
-  showFormError('add-account-error', '');
+    // Reset form
+    if (nameInput) nameInput.value = '';
+    if (balanceInput) balanceInput.value = '';
+    if (typeSelect) typeSelect.value = 'savings';
+    if (ownerSelect) ownerSelect.value = 'joint';
+    showFormError('add-account-error', '');
 
-  const reopenTrack = state.returnToTrackAfterAddAccount;
-  state.returnToTrackAfterAddAccount = false;
-  closeSheet('add-account-modal', 'add-account-modal-backdrop');
-  showToast(`Account "${name}" added`);
+    const reopenTrack = state.returnToTrackAfterAddAccount;
+    state.returnToTrackAfterAddAccount = false;
+    closeSheet('add-account-modal', 'add-account-modal-backdrop');
+    showToast(`Account "${name}" added`);
 
-  if (reopenTrack) {
-    setTimeout(() => {
-      syncAccountSelects();
-      resetTrackDateToToday();
-      const trackSel = document.getElementById('track-account-select');
-      if (trackSel) trackSel.value = account.id;
-      openSheet('track-modal', 'track-modal-backdrop');
-    }, 200);
-  }
+    if (reopenTrack) {
+      setTimeout(() => {
+        syncAccountSelects();
+        resetTrackDateToToday();
+        const trackSel = document.getElementById('track-account-select');
+        if (trackSel) trackSel.value = account.id;
+        openSheet('track-modal', 'track-modal-backdrop');
+      }, 200);
+    }
+  });
 }
 
 function selectAccount(accountId) {
@@ -1089,6 +1132,8 @@ function closeEditAccountModal() {
 }
 
 async function handleSaveAccountEdit() {
+  if (activeSubmitLocks.has('edit-account')) return;
+
   const acc = getAccountById(state.activeEditAccountId);
   if (!acc) return;
 
@@ -1111,48 +1156,50 @@ async function handleSaveAccountEdit() {
     return;
   }
 
-  const oldBalance = acc.balance;
-  const ops = [
-    {
-      type: 'update',
-      collection: 'accounts',
-      id: acc.id,
-      data: { name, type, owner, balance },
-    },
-  ];
+  return runWithSubmitLock('edit-account', '#edit-account-modal button[type="submit"]', 'Saving changes...', async () => {
+    const oldBalance = acc.balance;
+    const ops = [
+      {
+        type: 'update',
+        collection: 'accounts',
+        id: acc.id,
+        data: { name, type, owner, balance },
+      },
+    ];
 
-  // Keep existing transaction display names in sync in Firestore
-  if (name !== acc.name) {
-    state.transactions.forEach((tx) => {
-      const txUpdate = {};
-      if (tx.accountId === acc.id) txUpdate.accountName = name;
-      if (tx.toAccountId === acc.id) txUpdate.toAccountName = name;
-      if (Object.keys(txUpdate).length > 0) {
-        ops.push({ type: 'update', collection: 'transactions', id: tx.id, data: txUpdate });
-      }
-    });
-  }
+    // Keep existing transaction display names in sync in Firestore
+    if (name !== acc.name) {
+      state.transactions.forEach((tx) => {
+        const txUpdate = {};
+        if (tx.accountId === acc.id) txUpdate.accountName = name;
+        if (tx.toAccountId === acc.id) txUpdate.toAccountName = name;
+        if (Object.keys(txUpdate).length > 0) {
+          ops.push({ type: 'update', collection: 'transactions', id: tx.id, data: txUpdate });
+        }
+      });
+    }
 
-  if (Math.abs(balance - oldBalance) > 0.001) {
-    ops.push(
-      buildActivityOp({
-        kind: 'account',
-        actor: getMemberLabel(state.activeUser || owner),
-        messageHtml: `Adjusted <span class="font-semibold">${escapeHtml(name)}</span> balance to <span class="font-bold text-[#00895c]">${formatCurrency(balance)}</span>.`,
-        meta: ACCOUNT_TYPE_LABELS[type] || type,
-        icon: 'landmark',
-        iconBg: '#e0faee',
-        iconColor: '#006e49',
-      })
-    );
-  }
+    if (Math.abs(balance - oldBalance) > 0.001) {
+      ops.push(
+        buildActivityOp({
+          kind: 'account',
+          actor: getMemberLabel(state.activeUser || owner),
+          messageHtml: `Adjusted <span class="font-semibold">${escapeHtml(name)}</span> balance to <span class="font-bold text-[#00895c]">${formatCurrency(balance)}</span>.`,
+          meta: ACCOUNT_TYPE_LABELS[type] || type,
+          icon: 'landmark',
+          iconBg: '#e0faee',
+          iconColor: '#006e49',
+        })
+      );
+    }
 
-  const ok = await commitFirestoreOps(ops, 'edit-account-error');
-  if (!ok) return;
+    const ok = await commitFirestoreOps(ops, 'edit-account-error');
+    if (!ok) return;
 
-  showFormError('edit-account-error', '');
-  closeEditAccountModal();
-  showToast(`Updated "${name}"`);
+    showFormError('edit-account-error', '');
+    closeEditAccountModal();
+    showToast(`Updated "${name}"`);
+  });
 }
 
 function setAccountFilter(filter) {
@@ -1303,6 +1350,8 @@ function setTrackType(type) {
 }
 
 async function handleSaveTransaction() {
+  if (activeSubmitLocks.has('save-tx')) return;
+
   const amountInput = document.getElementById('track-amount-input');
   const accountSelect = document.getElementById('track-account-select');
   const dateInput = document.getElementById('track-date-input');
@@ -1336,95 +1385,99 @@ async function handleSaveTransaction() {
     return;
   }
 
-  const fb = getFirebaseClient();
-  const catMeta = CATEGORY_META[category] || {
-    label: category,
-    icon: state.trackType === 'expense' ? 'receipt' : 'arrow-down-left',
-    bg: '#f0f4fb',
-    color: '#294c6f',
-  };
-
-  const now = new Date();
-  let txDate = now;
-  if (dateStr && dateStr !== getTodayDateInputValue()) {
-    const parsedDay = parseLocalDate(dateStr);
-    if (parsedDay) {
-      txDate = new Date(
-        parsedDay.getFullYear(),
-        parsedDay.getMonth(),
-        parsedDay.getDate(),
-        now.getHours(),
-        now.getMinutes(),
-        now.getSeconds()
-      );
-    }
-  }
-
-  const tx = {
-    id: generateId('tx'),
-    type: state.trackType,
-    amount,
-    accountId: account.id,
-    accountName: account.name,
-    member,
-    responsibility,
-    frequency,
-    category,
-    categoryLabel: catMeta.label,
-    note,
-    settled: false,
-    date: txDate,
-  };
-
-  const actor = getMemberLabel(member);
-  const displayTitle = note || catMeta.label;
-  const activityOp =
-    tx.type === 'expense'
-      ? buildActivityOp({
-          kind: 'expense',
-          txId: tx.id,
-          actor,
-          messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> logged a <span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span> ${responsibility === 'shared' ? 'shared' : 'personal'} expense for <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`,
-          meta: account.name + (frequency !== 'oneoff' ? ` • ${frequency}` : ''),
-          icon: catMeta.icon,
-          iconBg: catMeta.bg,
-          iconColor: catMeta.color,
-          date: txDate,
-        })
-      : buildActivityOp({
-          kind: 'income',
-          txId: tx.id,
-          actor,
-          messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> recorded <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> income from <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`,
-          meta: account.name + (frequency !== 'oneoff' ? ` • ${frequency}` : ''),
-          icon: catMeta.icon,
-          iconBg: catMeta.bg,
-          iconColor: catMeta.color,
-          date: txDate,
-        });
-
-  const delta = state.trackType === 'income' ? amount : -amount;
-  const ops = [
-    {
-      type: 'update',
-      collection: 'accounts',
-      id: account.id,
-      data: { balance: fb.increment(delta) },
-    },
-    { type: 'set', collection: 'transactions', id: tx.id, data: tx },
-    activityOp,
-  ];
-
-  const ok = await commitFirestoreOps(ops, 'track-error');
-  if (!ok) return;
-
-  // Reset form
-  if (amountInput) amountInput.value = '';
-  if (noteInput) noteInput.value = '';
-  resetTrackDateToToday();
   showFormError('track-error', '');
-  closeSheet('track-modal', 'track-modal-backdrop');
-  showToast(tx.type === 'income' ? `Income ${formatCurrency(amount)} added` : `Expense ${formatCurrency(amount)} logged`);
+
+  return runWithSubmitLock('save-tx', '#track-modal button[type="submit"]', 'Saving transaction...', async () => {
+    const fb = getFirebaseClient();
+    const catMeta = CATEGORY_META[category] || {
+      label: category,
+      icon: state.trackType === 'expense' ? 'receipt' : 'arrow-down-left',
+      bg: '#f0f4fb',
+      color: '#294c6f',
+    };
+
+    const now = new Date();
+    let txDate = now;
+    if (dateStr && dateStr !== getTodayDateInputValue()) {
+      const parsedDay = parseLocalDate(dateStr);
+      if (parsedDay) {
+        txDate = new Date(
+          parsedDay.getFullYear(),
+          parsedDay.getMonth(),
+          parsedDay.getDate(),
+          now.getHours(),
+          now.getMinutes(),
+          now.getSeconds()
+        );
+      }
+    }
+
+    const tx = {
+      id: generateId('tx'),
+      type: state.trackType,
+      amount,
+      accountId: account.id,
+      accountName: account.name,
+      member,
+      responsibility,
+      frequency,
+      category,
+      categoryLabel: catMeta.label,
+      note,
+      settled: false,
+      date: txDate,
+    };
+
+    const actor = getMemberLabel(member);
+    const displayTitle = note || catMeta.label;
+    const activityOp =
+      tx.type === 'expense'
+        ? buildActivityOp({
+            kind: 'expense',
+            txId: tx.id,
+            actor,
+            messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> logged a <span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span> ${responsibility === 'shared' ? 'shared' : 'personal'} expense for <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`,
+            meta: account.name + (frequency !== 'oneoff' ? ` • ${frequency}` : ''),
+            icon: catMeta.icon,
+            iconBg: catMeta.bg,
+            iconColor: catMeta.color,
+            date: txDate,
+          })
+        : buildActivityOp({
+            kind: 'income',
+            txId: tx.id,
+            actor,
+            messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> recorded <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> income from <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`,
+            meta: account.name + (frequency !== 'oneoff' ? ` • ${frequency}` : ''),
+            icon: catMeta.icon,
+            iconBg: catMeta.bg,
+            iconColor: catMeta.color,
+            date: txDate,
+          });
+
+    const delta = state.trackType === 'income' ? amount : -amount;
+    const ops = [
+      {
+        type: 'update',
+        collection: 'accounts',
+        id: account.id,
+        data: { balance: fb.increment(delta) },
+      },
+      { type: 'set', collection: 'transactions', id: tx.id, data: tx },
+      activityOp,
+    ];
+
+    const ok = await commitFirestoreOps(ops, 'track-error');
+    if (!ok) return;
+
+    // Reset form
+    if (amountInput) amountInput.value = '';
+    if (noteInput) noteInput.value = '';
+    resetTrackDateToToday();
+    showFormError('track-error', '');
+    closeSheet('track-modal', 'track-modal-backdrop');
+    showToast(tx.type === 'income' ? `Income ${formatCurrency(amount)} added` : `Expense ${formatCurrency(amount)} logged`);
+  });
 }
 
 function openEditTransactionModal(txId) {
@@ -1502,6 +1555,8 @@ function triggerDeleteFromEditTxModal() {
 }
 
 async function handleSaveTransactionEdit() {
+  if (activeSubmitLocks.has('edit-tx')) return;
+
   const tx = state.transactions.find((t) => t.id === state.activeEditTxId);
   if (!tx) return;
 
@@ -1526,127 +1581,129 @@ async function handleSaveTransactionEdit() {
     return;
   }
 
-  const fb = getFirebaseClient();
-  const catMeta = CATEGORY_META[category] || {
-    label: category,
-    icon: tx.type === 'expense' ? 'receipt' : 'arrow-down-left',
-    bg: '#f0f4fb',
-    color: '#294c6f',
-  };
+  return runWithSubmitLock('edit-tx', '#edit-tx-modal button[type="submit"]', 'Saving changes...', async () => {
+    const fb = getFirebaseClient();
+    const catMeta = CATEGORY_META[category] || {
+      label: category,
+      icon: tx.type === 'expense' ? 'receipt' : 'arrow-down-left',
+      bg: '#f0f4fb',
+      color: '#294c6f',
+    };
 
-  // Preserve original time-of-day if user kept the same calendar date
-  const origDate = tx.date instanceof Date ? tx.date : new Date(tx.date);
-  let updatedDate = origDate;
-  if (dateStr) {
-    const parsedDay = parseLocalDate(dateStr);
-    if (parsedDay) {
-      const origKey = Number.isNaN(origDate.getTime()) ? '' : formatDateInputValue(origDate);
-      if (origKey !== dateStr) {
-        updatedDate = new Date(
-          parsedDay.getFullYear(),
-          parsedDay.getMonth(),
-          parsedDay.getDate(),
-          Number.isNaN(origDate.getTime()) ? 12 : origDate.getHours(),
-          Number.isNaN(origDate.getTime()) ? 0 : origDate.getMinutes(),
-          0
-        );
+    // Preserve original time-of-day if user kept the same calendar date
+    const origDate = tx.date instanceof Date ? tx.date : new Date(tx.date);
+    let updatedDate = origDate;
+    if (dateStr) {
+      const parsedDay = parseLocalDate(dateStr);
+      if (parsedDay) {
+        const origKey = Number.isNaN(origDate.getTime()) ? '' : formatDateInputValue(origDate);
+        if (origKey !== dateStr) {
+          updatedDate = new Date(
+            parsedDay.getFullYear(),
+            parsedDay.getMonth(),
+            parsedDay.getDate(),
+            Number.isNaN(origDate.getTime()) ? 12 : origDate.getHours(),
+            Number.isNaN(origDate.getTime()) ? 0 : origDate.getMinutes(),
+            0
+          );
+        }
       }
     }
-  }
 
-  const newAcc = accountId ? getAccountById(accountId) : null;
-  const accountName = newAcc ? newAcc.name : accountId ? tx.accountName : 'External / Cash';
-  const ops = [];
+    const newAcc = accountId ? getAccountById(accountId) : null;
+    const accountName = newAcc ? newAcc.name : accountId ? tx.accountName : 'External / Cash';
+    const ops = [];
 
-  // Reconcile account balance(s) atomically
-  const oldAccId = tx.accountId || null;
-  const oldAcc = oldAccId ? getAccountById(oldAccId) : null;
+    // Reconcile account balance(s) atomically
+    const oldAccId = tx.accountId || null;
+    const oldAcc = oldAccId ? getAccountById(oldAccId) : null;
 
-  if (oldAccId === accountId) {
-    if (newAcc) {
-      const delta = tx.type === 'income' ? amount - tx.amount : tx.amount - amount;
-      if (Math.abs(delta) > 0.0001) {
-        ops.push({ type: 'update', collection: 'accounts', id: newAcc.id, data: { balance: fb.increment(delta) } });
+    if (oldAccId === accountId) {
+      if (newAcc) {
+        const delta = tx.type === 'income' ? amount - tx.amount : tx.amount - amount;
+        if (Math.abs(delta) > 0.0001) {
+          ops.push({ type: 'update', collection: 'accounts', id: newAcc.id, data: { balance: fb.increment(delta) } });
+        }
+      }
+    } else {
+      if (oldAcc) {
+        const reverseDelta = tx.type === 'income' ? -tx.amount : tx.amount;
+        ops.push({ type: 'update', collection: 'accounts', id: oldAcc.id, data: { balance: fb.increment(reverseDelta) } });
+      }
+      if (newAcc) {
+        const applyDelta = tx.type === 'income' ? amount : -amount;
+        ops.push({ type: 'update', collection: 'accounts', id: newAcc.id, data: { balance: fb.increment(applyDelta) } });
       }
     }
-  } else {
-    if (oldAcc) {
-      const reverseDelta = tx.type === 'income' ? -tx.amount : tx.amount;
-      ops.push({ type: 'update', collection: 'accounts', id: oldAcc.id, data: { balance: fb.increment(reverseDelta) } });
-    }
-    if (newAcc) {
-      const applyDelta = tx.type === 'income' ? amount : -amount;
-      ops.push({ type: 'update', collection: 'accounts', id: newAcc.id, data: { balance: fb.increment(applyDelta) } });
-    }
-  }
 
-  ops.push({
-    type: 'update',
-    collection: 'transactions',
-    id: tx.id,
-    data: {
-      amount,
-      accountId,
-      accountName,
-      member,
-      responsibility,
-      category,
-      categoryLabel: catMeta.label,
-      note,
-      date: updatedDate,
-    },
-  });
-
-  // Sync linked activity record(s)
-  const actor = getMemberLabel(member);
-  const displayTitle = note || catMeta.label;
-  const updatedMessageHtml =
-    tx.type === 'expense'
-      ? `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> logged a <span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span> ${responsibility === 'shared' ? 'shared' : 'personal'} expense for <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`
-      : `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> recorded <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> income from <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`;
-
-  state.activities
-    .filter((a) => a.txId === tx.id)
-    .forEach((a) => {
-      ops.push({
-        type: 'update',
-        collection: 'activities',
-        id: a.id,
-        data: {
-          actor,
-          messageHtml: updatedMessageHtml,
-          meta: accountName + (tx.frequency && tx.frequency !== 'oneoff' ? ` • ${tx.frequency}` : ''),
-          icon: catMeta.icon,
-          iconBg: catMeta.bg,
-          iconColor: catMeta.color,
-          date: updatedDate,
-        },
-      });
+    ops.push({
+      type: 'update',
+      collection: 'transactions',
+      id: tx.id,
+      data: {
+        amount,
+        accountId,
+        accountName,
+        member,
+        responsibility,
+        category,
+        categoryLabel: catMeta.label,
+        note,
+        date: updatedDate,
+      },
     });
 
-  // Sync linked bill if this expense came from paying a bill
-  if (tx.billId) {
-    const linkedBill = state.bills.find((b) => b.id === tx.billId);
-    if (linkedBill) {
-      ops.push({
-        type: 'update',
-        collection: 'bills',
-        id: linkedBill.id,
-        data: {
-          paidAmount: amount,
-          paidBy: member,
-          paidAccountName: accountName,
-        },
+    // Sync linked activity record(s)
+    const actor = getMemberLabel(member);
+    const displayTitle = note || catMeta.label;
+    const updatedMessageHtml =
+      tx.type === 'expense'
+        ? `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> logged a <span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span> ${responsibility === 'shared' ? 'shared' : 'personal'} expense for <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`
+        : `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> recorded <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> income from <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`;
+
+    state.activities
+      .filter((a) => a.txId === tx.id)
+      .forEach((a) => {
+        ops.push({
+          type: 'update',
+          collection: 'activities',
+          id: a.id,
+          data: {
+            actor,
+            messageHtml: updatedMessageHtml,
+            meta: accountName + (tx.frequency && tx.frequency !== 'oneoff' ? ` • ${tx.frequency}` : ''),
+            icon: catMeta.icon,
+            iconBg: catMeta.bg,
+            iconColor: catMeta.color,
+            date: updatedDate,
+          },
+        });
       });
+
+    // Sync linked bill if this expense came from paying a bill
+    if (tx.billId) {
+      const linkedBill = state.bills.find((b) => b.id === tx.billId);
+      if (linkedBill) {
+        ops.push({
+          type: 'update',
+          collection: 'bills',
+          id: linkedBill.id,
+          data: {
+            paidAmount: amount,
+            paidBy: member,
+            paidAccountName: accountName,
+          },
+        });
+      }
     }
-  }
 
-  const ok = await commitFirestoreOps(ops, 'edit-tx-error');
-  if (!ok) return;
+    const ok = await commitFirestoreOps(ops, 'edit-tx-error');
+    if (!ok) return;
 
-  showFormError('edit-tx-error', '');
-  closeEditTransactionModal();
-  showToast(`Saved changes to ${tx.type === 'expense' ? 'expense' : 'income'}`);
+    showFormError('edit-tx-error', '');
+    closeEditTransactionModal();
+    showToast(`Saved changes to ${tx.type === 'expense' ? 'expense' : 'income'}`);
+  });
 }
 
 function openConfirmDeleteTxModal(txId) {
@@ -1694,6 +1751,8 @@ function deleteTransaction(txId) {
 }
 
 async function confirmDeleteTransaction() {
+  if (activeSubmitLocks.has('delete-tx')) return;
+
   const txId = state.activeDeleteTxId;
   const tx = state.transactions.find((t) => t.id === txId);
   if (!tx) {
@@ -1701,58 +1760,62 @@ async function confirmDeleteTransaction() {
     return;
   }
 
-  const fb = getFirebaseClient();
-  const ops = [];
+  return runWithSubmitLock('delete-tx', '#confirm-delete-tx-btn', 'Removing...', async () => {
+    const fb = getFirebaseClient();
+    const ops = [];
 
-  // Reverse account balance impact if account still exists
-  const acc = getAccountById(tx.accountId);
-  if (acc) {
-    if (tx.type === 'income') {
-      ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(-tx.amount) } });
-    } else if (tx.type === 'expense') {
-      ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(tx.amount) } });
-    } else if (tx.type === 'transfer') {
-      ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(tx.amount) } });
-      const toAcc = getAccountById(tx.toAccountId);
-      if (toAcc) {
-        ops.push({ type: 'update', collection: 'accounts', id: toAcc.id, data: { balance: fb.increment(-tx.amount) } });
+    // Reverse account balance impact if account still exists
+    const acc = getAccountById(tx.accountId);
+    if (acc) {
+      if (tx.type === 'income') {
+        ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(-tx.amount) } });
+      } else if (tx.type === 'expense') {
+        ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(tx.amount) } });
+      } else if (tx.type === 'transfer') {
+        ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(tx.amount) } });
+        const toAcc = getAccountById(tx.toAccountId);
+        if (toAcc) {
+          ops.push({ type: 'update', collection: 'accounts', id: toAcc.id, data: { balance: fb.increment(-tx.amount) } });
+        }
       }
     }
-  }
 
-  // If this expense paid a bill, mark that bill unpaid again
-  if (tx.billId) {
-    const linkedBill = state.bills.find((b) => b.id === tx.billId && b.paidTxId === tx.id);
-    if (linkedBill) {
-      ops.push({
-        type: 'update',
-        collection: 'bills',
-        id: linkedBill.id,
-        data: {
-          paid: false,
-          paidAt: null,
-          paidAmount: null,
-          paidBy: null,
-          paidAccountName: null,
-          paidTxId: null,
-        },
-      });
+    // If this expense paid a bill, mark that bill unpaid again
+    if (tx.billId) {
+      const linkedBill = state.bills.find((b) => b.id === tx.billId && b.paidTxId === tx.id);
+      if (linkedBill) {
+        ops.push({
+          type: 'update',
+          collection: 'bills',
+          id: linkedBill.id,
+          data: {
+            paid: false,
+            paidAt: null,
+            paidAmount: null,
+            paidBy: null,
+            paidAccountName: null,
+            paidTxId: null,
+          },
+        });
+      }
     }
-  }
 
-  ops.push({ type: 'delete', collection: 'transactions', id: txId });
-  state.activities
-    .filter((a) => a.txId === txId)
-    .forEach((a) => ops.push({ type: 'delete', collection: 'activities', id: a.id }));
+    ops.push({ type: 'delete', collection: 'transactions', id: txId });
+    state.activities
+      .filter((a) => a.txId === txId)
+      .forEach((a) => ops.push({ type: 'delete', collection: 'activities', id: a.id }));
 
-  const ok = await commitFirestoreOps(ops);
-  if (!ok) return;
+    const ok = await commitFirestoreOps(ops);
+    if (!ok) return;
 
-  closeConfirmDeleteTxModal();
-  showToast('Transaction removed');
+    closeConfirmDeleteTxModal();
+    showToast('Transaction removed');
+  });
 }
 
 async function handleTransfer() {
+  if (activeSubmitLocks.has('transfer')) return;
+
   const fromId = document.getElementById('transfer-from-select')?.value;
   const toId = document.getElementById('transfer-to-select')?.value;
   const amountInput = document.getElementById('transfer-amount-input');
@@ -1778,47 +1841,49 @@ async function handleTransfer() {
   const toAcc = getAccountById(toId);
   if (!fromAcc || !toAcc) return;
 
-  const fb = getFirebaseClient();
-  const tx = {
-    id: generateId('tx'),
-    type: 'transfer',
-    amount,
-    accountId: fromAcc.id,
-    accountName: fromAcc.name,
-    toAccountId: toAcc.id,
-    toAccountName: toAcc.name,
-    member: 'both',
-    responsibility: 'transfer',
-    category: 'transfer',
-    categoryLabel: 'Transfer',
-    note: note || `${fromAcc.name} → ${toAcc.name}`,
-    date: new Date(),
-  };
+  return runWithSubmitLock('transfer', '#transfer-modal button[type="submit"]', 'Transferring...', async () => {
+    const fb = getFirebaseClient();
+    const tx = {
+      id: generateId('tx'),
+      type: 'transfer',
+      amount,
+      accountId: fromAcc.id,
+      accountName: fromAcc.name,
+      toAccountId: toAcc.id,
+      toAccountName: toAcc.name,
+      member: 'both',
+      responsibility: 'transfer',
+      category: 'transfer',
+      categoryLabel: 'Transfer',
+      note: note || `${fromAcc.name} → ${toAcc.name}`,
+      date: new Date(),
+    };
 
-  const ops = [
-    { type: 'update', collection: 'accounts', id: fromAcc.id, data: { balance: fb.increment(-amount) } },
-    { type: 'update', collection: 'accounts', id: toAcc.id, data: { balance: fb.increment(amount) } },
-    { type: 'set', collection: 'transactions', id: tx.id, data: tx },
-    buildActivityOp({
-      kind: 'account',
-      txId: tx.id,
-      actor: 'Both',
-      messageHtml: `Transferred <span class="font-bold text-[#1c3f60]">${formatCurrency(amount)}</span> from <span class="font-semibold">${escapeHtml(fromAcc.name)}</span> to <span class="font-semibold">${escapeHtml(toAcc.name)}</span>.`,
-      meta: note || 'Account Transfer',
-      icon: 'repeat',
-      iconBg: '#d1ddf8',
-      iconColor: '#294c6f',
-    }),
-  ];
+    const ops = [
+      { type: 'update', collection: 'accounts', id: fromAcc.id, data: { balance: fb.increment(-amount) } },
+      { type: 'update', collection: 'accounts', id: toAcc.id, data: { balance: fb.increment(amount) } },
+      { type: 'set', collection: 'transactions', id: tx.id, data: tx },
+      buildActivityOp({
+        kind: 'account',
+        txId: tx.id,
+        actor: 'Both',
+        messageHtml: `Transferred <span class="font-bold text-[#1c3f60]">${formatCurrency(amount)}</span> from <span class="font-semibold">${escapeHtml(fromAcc.name)}</span> to <span class="font-semibold">${escapeHtml(toAcc.name)}</span>.`,
+        meta: note || 'Account Transfer',
+        icon: 'repeat',
+        iconBg: '#d1ddf8',
+        iconColor: '#294c6f',
+      }),
+    ];
 
-  const ok = await commitFirestoreOps(ops, 'transfer-error');
-  if (!ok) return;
+    const ok = await commitFirestoreOps(ops, 'transfer-error');
+    if (!ok) return;
 
-  if (amountInput) amountInput.value = '';
-  if (noteInput) noteInput.value = '';
-  showFormError('transfer-error', '');
-  closeSheet('transfer-modal', 'transfer-modal-backdrop');
-  showToast(`Transferred ${formatCurrency(amount)}`);
+    if (amountInput) amountInput.value = '';
+    if (noteInput) noteInput.value = '';
+    showFormError('transfer-error', '');
+    closeSheet('transfer-modal', 'transfer-modal-backdrop');
+    showToast(`Transferred ${formatCurrency(amount)}`);
+  });
 }
 
 // ============================================================================
@@ -1931,6 +1996,8 @@ function renderSettlementModal() {
 // ============================================================================
 
 async function handleCreateGoal() {
+  if (activeSubmitLocks.has('create-goal')) return;
+
   const nameInput = document.getElementById('goal-name-input');
   const descInput = document.getElementById('goal-desc-input');
   const targetInput = document.getElementById('goal-target-input');
@@ -1960,49 +2027,203 @@ async function handleCreateGoal() {
     return;
   }
 
-  const goal = {
-    id: generateId('goal'),
-    name,
-    description: description || (isJoint ? 'Shared savings milestone' : 'Personal savings target'),
-    targetAmount,
-    savedAmount: 0,
-    depositCount: 0,
-    monthlyPace,
-    priority,
-    isJoint,
-    icon,
-    contributions: { marco: 0, chai: 0 },
-    createdAt: new Date(),
-  };
-
-  const ops = [
-    { type: 'set', collection: 'goals', id: goal.id, data: goal },
-    buildActivityOp({
-      kind: 'goal',
-      actor: isJoint ? 'Both' : getMemberLabel(state.activeUser || 'marco'),
-      messageHtml: `Created ${isJoint ? 'joint' : 'personal'} goal <span class="font-bold text-[#1c3f60]">${escapeHtml(name)}</span> with a target of <span class="font-bold text-[#00895c]">${formatCurrency(targetAmount, false)}</span>.`,
-      meta: PRIORITY_LABELS[priority]?.text || priority,
+  return runWithSubmitLock('create-goal', '#new-goal-modal button[type="submit"]', 'Creating goal...', async () => {
+    const goal = {
+      id: generateId('goal'),
+      name,
+      description: description || (isJoint ? 'Shared savings milestone' : 'Personal savings target'),
+      targetAmount,
+      savedAmount: 0,
+      depositCount: 0,
+      monthlyPace,
+      priority,
+      isJoint,
       icon,
-      iconBg: GOAL_ICON_THEMES[icon]?.bg || '#e0faee',
-      iconColor: GOAL_ICON_THEMES[icon]?.color || '#006e49',
-    }),
-  ];
+      contributions: { marco: 0, chai: 0 },
+      createdAt: new Date(),
+    };
 
-  const ok = await commitFirestoreOps(ops, 'new-goal-error');
-  if (!ok) return;
+    const ops = [
+      { type: 'set', collection: 'goals', id: goal.id, data: goal },
+      buildActivityOp({
+        kind: 'goal',
+        actor: isJoint ? 'Both' : getMemberLabel(state.activeUser || 'marco'),
+        messageHtml: `Created ${isJoint ? 'joint' : 'personal'} goal <span class="font-bold text-[#1c3f60]">${escapeHtml(name)}</span> with a target of <span class="font-bold text-[#00895c]">${formatCurrency(targetAmount, false)}</span>.`,
+        meta: PRIORITY_LABELS[priority]?.text || priority,
+        icon,
+        iconBg: GOAL_ICON_THEMES[icon]?.bg || '#e0faee',
+        iconColor: GOAL_ICON_THEMES[icon]?.color || '#006e49',
+      }),
+    ];
 
-  // Reset form
-  if (nameInput) nameInput.value = '';
-  if (descInput) descInput.value = '';
-  if (targetInput) targetInput.value = '';
-  if (paceInput) paceInput.value = '';
-  showFormError('new-goal-error', '');
+    const ok = await commitFirestoreOps(ops, 'new-goal-error');
+    if (!ok) return;
 
-  closeSheet('new-goal-modal', 'new-goal-modal-backdrop');
-  showToast(`Goal "${name}" created`);
+    // Reset form
+    if (nameInput) nameInput.value = '';
+    if (descInput) descInput.value = '';
+    if (targetInput) targetInput.value = '';
+    if (paceInput) paceInput.value = '';
+    showFormError('new-goal-error', '');
+
+    closeSheet('new-goal-modal', 'new-goal-modal-backdrop');
+    showToast(`Goal "${name}" created`);
+  });
+}
+
+function openEditGoalModal(goalId) {
+  const goal = state.goals.find((g) => g.id === goalId);
+  if (!goal) return;
+
+  state.activeEditGoalId = goal.id;
+  showFormError('edit-goal-error', '');
+
+  const nameInput = document.getElementById('edit-goal-name-input');
+  const descInput = document.getElementById('edit-goal-desc-input');
+  const targetInput = document.getElementById('edit-goal-target-input');
+  const savedInput = document.getElementById('edit-goal-saved-input');
+  const paceInput = document.getElementById('edit-goal-pace-input');
+  const prioritySelect = document.getElementById('edit-goal-priority-select');
+  const jointSelect = document.getElementById('edit-goal-joint-select');
+  const iconSelect = document.getElementById('edit-goal-icon-select');
+
+  if (nameInput) nameInput.value = goal.name || '';
+  if (descInput) descInput.value = goal.description || '';
+  if (targetInput) targetInput.value = Number(goal.targetAmount || 0);
+  if (savedInput) savedInput.value = Number(goal.savedAmount || 0);
+  if (paceInput) paceInput.value = Number(goal.monthlyPace || 0) || '';
+  if (prioritySelect) prioritySelect.value = goal.priority || 'high';
+  if (jointSelect) jointSelect.value = goal.isJoint ? 'joint' : 'personal';
+  if (iconSelect) iconSelect.value = goal.icon || 'shield';
+
+  openSheet('edit-goal-modal', 'edit-goal-modal-backdrop');
+  refreshIcons();
+}
+
+function closeEditGoalModal() {
+  state.activeEditGoalId = null;
+  closeSheet('edit-goal-modal', 'edit-goal-modal-backdrop');
+}
+
+async function handleSaveGoalEdit() {
+  if (activeSubmitLocks.has('edit-goal')) return;
+
+  const goal = state.goals.find((g) => g.id === state.activeEditGoalId);
+  if (!goal) return;
+
+  const nameInput = document.getElementById('edit-goal-name-input');
+  const descInput = document.getElementById('edit-goal-desc-input');
+  const targetInput = document.getElementById('edit-goal-target-input');
+  const savedInput = document.getElementById('edit-goal-saved-input');
+  const paceInput = document.getElementById('edit-goal-pace-input');
+  const prioritySelect = document.getElementById('edit-goal-priority-select');
+  const jointSelect = document.getElementById('edit-goal-joint-select');
+  const iconSelect = document.getElementById('edit-goal-icon-select');
+
+  const name = (nameInput?.value || '').trim();
+  const description = (descInput?.value || '').trim();
+  const targetAmount = parseFloat(targetInput?.value);
+  const savedAmount = savedInput?.value === '' ? 0 : parseFloat(savedInput?.value);
+  const monthlyPace = paceInput?.value === '' ? 0 : parseFloat(paceInput?.value);
+  const priority = prioritySelect?.value || goal.priority || 'high';
+  const isJoint = (jointSelect?.value || (goal.isJoint ? 'joint' : 'personal')) === 'joint';
+  const icon = iconSelect?.value || goal.icon || 'shield';
+
+  if (!name) {
+    showFormError('edit-goal-error', 'Please enter a goal name.');
+    return;
+  }
+  if (Number.isNaN(targetAmount) || targetAmount <= 0) {
+    showFormError('edit-goal-error', 'Please enter a target amount greater than 0.');
+    return;
+  }
+  if (Number.isNaN(savedAmount) || savedAmount < 0) {
+    showFormError('edit-goal-error', 'Saved amount cannot be negative.');
+    return;
+  }
+  if (Number.isNaN(monthlyPace) || monthlyPace < 0) {
+    showFormError('edit-goal-error', 'Monthly pace cannot be negative.');
+    return;
+  }
+
+  return runWithSubmitLock('edit-goal', '#edit-goal-modal button[type="submit"]', 'Saving changes...', async () => {
+    const updateData = {
+      name,
+      description: description || (isJoint ? 'Shared savings milestone' : 'Personal savings target'),
+      targetAmount,
+      savedAmount,
+      monthlyPace,
+      priority,
+      isJoint,
+      icon,
+    };
+
+    // Reconcile member contribution breakdown if savedAmount changed
+    const prevSaved = Number(goal.savedAmount || 0);
+    if (Math.abs(savedAmount - prevSaved) > 0.0001) {
+      const prevMarco = Number(goal.contributions?.marco || 0);
+      const prevChai = Number(goal.contributions?.chai || 0);
+      const prevSum = prevMarco + prevChai;
+
+      if (savedAmount === 0) {
+        updateData.contributions = { marco: 0, chai: 0 };
+      } else if (savedAmount > prevSaved) {
+        const delta = savedAmount - prevSaved;
+        if (isJoint) {
+          const half = Math.round((delta / 2) * 100) / 100;
+          const otherHalf = Math.round((delta - half) * 100) / 100;
+          updateData.contributions = {
+            marco: Math.round((prevMarco + half) * 100) / 100,
+            chai: Math.round((prevChai + otherHalf) * 100) / 100,
+          };
+        } else if (state.activeUser === 'chai') {
+          updateData.contributions = {
+            marco: prevMarco,
+            chai: Math.round((prevChai + delta) * 100) / 100,
+          };
+        } else {
+          updateData.contributions = {
+            marco: Math.round((prevMarco + delta) * 100) / 100,
+            chai: prevChai,
+          };
+        }
+      } else if (prevSum > 0) {
+        const ratio = savedAmount / prevSum;
+        const newMarco = Math.round(prevMarco * ratio * 100) / 100;
+        const newChai = Math.max(0, Math.round((savedAmount - newMarco) * 100) / 100);
+        updateData.contributions = { marco: newMarco, chai: newChai };
+      } else {
+        const half = Math.round((savedAmount / 2) * 100) / 100;
+        updateData.contributions = isJoint
+          ? { marco: half, chai: Math.round((savedAmount - half) * 100) / 100 }
+          : state.activeUser === 'chai'
+            ? { marco: 0, chai: savedAmount }
+            : { marco: savedAmount, chai: 0 };
+      }
+    }
+
+    const ok = await commitFirestoreOps(
+      [{ type: 'update', collection: 'goals', id: goal.id, data: updateData }],
+      'edit-goal-error'
+    );
+    if (!ok) return;
+
+    showFormError('edit-goal-error', '');
+    closeEditGoalModal();
+    showToast(`Saved changes to "${name}"`);
+  });
+}
+
+async function deleteGoalFromEditModal() {
+  const goalId = state.activeEditGoalId;
+  if (!goalId) return;
+  closeEditGoalModal();
+  await deleteGoal(goalId);
 }
 
 async function handleGoalDeposit() {
+  if (activeSubmitLocks.has('goal-deposit')) return;
+
   const goal = state.goals.find((g) => g.id === state.activeGoalDepositId);
   if (!goal) return;
 
@@ -2019,56 +2240,58 @@ async function handleGoalDeposit() {
     return;
   }
 
-  const fb = getFirebaseClient();
-  const ops = [];
-  let sourceLabel = 'External Cash';
+  return runWithSubmitLock('goal-deposit', '#goal-deposit-modal button[type="submit"]', 'Depositing...', async () => {
+    const fb = getFirebaseClient();
+    const ops = [];
+    let sourceLabel = 'External Cash';
 
-  if (accountId) {
-    const acc = getAccountById(accountId);
-    if (acc) {
-      ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(-amount) } });
-      sourceLabel = acc.name;
+    if (accountId) {
+      const acc = getAccountById(accountId);
+      if (acc) {
+        ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(-amount) } });
+        sourceLabel = acc.name;
+      }
     }
-  }
 
-  const goalUpdate = {
-    savedAmount: fb.increment(amount),
-    depositCount: fb.increment(1),
-  };
-  if (contributor === 'marco') {
-    goalUpdate['contributions.marco'] = fb.increment(amount);
-  } else if (contributor === 'chai') {
-    goalUpdate['contributions.chai'] = fb.increment(amount);
-  } else {
-    goalUpdate['contributions.marco'] = fb.increment(amount / 2);
-    goalUpdate['contributions.chai'] = fb.increment(amount / 2);
-  }
-  ops.push({ type: 'update', collection: 'goals', id: goal.id, data: goalUpdate });
+    const goalUpdate = {
+      savedAmount: fb.increment(amount),
+      depositCount: fb.increment(1),
+    };
+    if (contributor === 'marco') {
+      goalUpdate['contributions.marco'] = fb.increment(amount);
+    } else if (contributor === 'chai') {
+      goalUpdate['contributions.chai'] = fb.increment(amount);
+    } else {
+      goalUpdate['contributions.marco'] = fb.increment(amount / 2);
+      goalUpdate['contributions.chai'] = fb.increment(amount / 2);
+    }
+    ops.push({ type: 'update', collection: 'goals', id: goal.id, data: goalUpdate });
 
-  const actor = contributor === 'marco' ? 'Marco' : contributor === 'chai' ? 'Chai' : 'Both';
-  ops.push(
-    buildActivityOp({
-      kind: 'goal',
-      actor,
-      messageHtml: `<span class="font-bold text-slate-800">${actor === 'Both' ? 'Marco & Chai' : actor}</span> deposited <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> to <span class="font-bold text-[#1c3f60]">${escapeHtml(goal.name)}</span>.`,
-      meta: sourceLabel,
-      icon: goal.icon,
-      iconBg: GOAL_ICON_THEMES[goal.icon]?.bg || '#d1ddf8',
-      iconColor: GOAL_ICON_THEMES[goal.icon]?.color || '#4a5a7b',
-    })
-  );
+    const actor = contributor === 'marco' ? 'Marco' : contributor === 'chai' ? 'Chai' : 'Both';
+    ops.push(
+      buildActivityOp({
+        kind: 'goal',
+        actor,
+        messageHtml: `<span class="font-bold text-slate-800">${actor === 'Both' ? 'Marco & Chai' : actor}</span> deposited <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> to <span class="font-bold text-[#1c3f60]">${escapeHtml(goal.name)}</span>.`,
+        meta: sourceLabel,
+        icon: goal.icon,
+        iconBg: GOAL_ICON_THEMES[goal.icon]?.bg || '#d1ddf8',
+        iconColor: GOAL_ICON_THEMES[goal.icon]?.color || '#4a5a7b',
+      })
+    );
 
-  const ok = await commitFirestoreOps(ops, 'goal-deposit-error');
-  if (!ok) return;
+    const ok = await commitFirestoreOps(ops, 'goal-deposit-error');
+    if (!ok) return;
 
-  showFormError('goal-deposit-error', '');
-  closeGoalDepositModal();
+    showFormError('goal-deposit-error', '');
+    closeGoalDepositModal();
 
-  if (goal.savedAmount + amount >= goal.targetAmount) {
-    showToast(`Goal "${goal.name}" reached 100%!`);
-  } else {
-    showToast(`Deposited ${formatCurrency(amount)} to ${goal.name}`);
-  }
+    if (goal.savedAmount + amount >= goal.targetAmount) {
+      showToast(`Goal "${goal.name}" reached 100%!`);
+    } else {
+      showToast(`Deposited ${formatCurrency(amount)} to ${goal.name}`);
+    }
+  });
 }
 
 async function deleteGoal(goalId) {
@@ -2198,6 +2421,8 @@ function generateBillDueDates(startDateStr, frequency, customCount = null) {
 }
 
 async function handleCreateBill() {
+  if (activeSubmitLocks.has('create-bill')) return;
+
   const nameInput = document.getElementById('bill-name-input');
   const amountInput = document.getElementById('bill-amount-input');
   const dueInput = document.getElementById('bill-due-input');
@@ -2239,67 +2464,69 @@ async function handleCreateBill() {
     repeatCount = parsedCount;
   }
 
-  const dueDates = generateBillDueDates(dueDate, frequency, repeatCount);
-  const seriesId = freqMeta.repeating && dueDates.length > 1 ? generateId('series') : null;
-  const createdAt = new Date();
+  return runWithSubmitLock('create-bill', '#add-bill-modal button[type="submit"]', 'Saving bill...', async () => {
+    const dueDates = generateBillDueDates(dueDate, frequency, repeatCount);
+    const seriesId = freqMeta.repeating && dueDates.length > 1 ? generateId('series') : null;
+    const createdAt = new Date();
 
-  const ops = dueDates.map((occurrenceDate, idx) => {
-    const billDoc = {
-      id: generateId('bill'),
-      seriesId,
-      occurrenceIndex: idx + 1,
-      totalOccurrences: dueDates.length,
-      name,
-      amount,
-      dueDate: occurrenceDate,
-      category,
-      frequency,
-      responsibility,
-      member,
-      note,
-      paid: false,
-      paidAt: null,
-      paidAmount: null,
-      paidBy: null,
-      paidAccountName: null,
-      paidTxId: null,
-      createdAt,
-    };
-    return { type: 'set', collection: 'bills', id: billDoc.id, data: billDoc };
+    const ops = dueDates.map((occurrenceDate, idx) => {
+      const billDoc = {
+        id: generateId('bill'),
+        seriesId,
+        occurrenceIndex: idx + 1,
+        totalOccurrences: dueDates.length,
+        name,
+        amount,
+        dueDate: occurrenceDate,
+        category,
+        frequency,
+        responsibility,
+        member,
+        note,
+        paid: false,
+        paidAt: null,
+        paidAmount: null,
+        paidBy: null,
+        paidAccountName: null,
+        paidTxId: null,
+        createdAt,
+      };
+      return { type: 'set', collection: 'bills', id: billDoc.id, data: billDoc };
+    });
+
+    const scheduleSummary =
+      freqMeta.repeating && dueDates.length > 1
+        ? `${freqMeta.label} • ${dueDates.length} occurrences (${formatShortDate(dueDates[0])} – ${formatShortDate(dueDates[dueDates.length - 1])})`
+        : formatDueDateLabel(dueDate);
+
+    ops.push(
+      buildActivityOp({
+        kind: 'expense',
+        actor: getMemberLabel(state.activeUser || member),
+        messageHtml: `Scheduled ${freqMeta.repeating ? `${freqMeta.label.toLowerCase()} ` : ''}${responsibility} bill <span class="font-semibold">${escapeHtml(name)}</span> for <span class="font-bold text-slate-800">${formatCurrency(amount)}</span>.`,
+        meta: scheduleSummary,
+        icon: catMeta.icon,
+        iconBg: catMeta.bg,
+        iconColor: catMeta.color,
+      })
+    );
+
+    const ok = await commitFirestoreOps(ops, 'add-bill-error');
+    if (!ok) return;
+
+    if (nameInput) nameInput.value = '';
+    if (amountInput) amountInput.value = '';
+    if (dueInput) dueInput.value = getTodayDateInputValue();
+    if (noteInput) noteInput.value = '';
+    showFormError('add-bill-error', '');
+
+    closeSheet('add-bill-modal', 'add-bill-modal-backdrop');
+    showToast(
+      freqMeta.repeating && dueDates.length > 1
+        ? `Added "${name}" (${dueDates.length} ${freqMeta.label.toLowerCase()} bills)`
+        : `Bill "${name}" added`
+    );
   });
-
-  const scheduleSummary =
-    freqMeta.repeating && dueDates.length > 1
-      ? `${freqMeta.label} • ${dueDates.length} occurrences (${formatShortDate(dueDates[0])} – ${formatShortDate(dueDates[dueDates.length - 1])})`
-      : formatDueDateLabel(dueDate);
-
-  ops.push(
-    buildActivityOp({
-      kind: 'expense',
-      actor: getMemberLabel(state.activeUser || member),
-      messageHtml: `Scheduled ${freqMeta.repeating ? `${freqMeta.label.toLowerCase()} ` : ''}${responsibility} bill <span class="font-semibold">${escapeHtml(name)}</span> for <span class="font-bold text-slate-800">${formatCurrency(amount)}</span>.`,
-      meta: scheduleSummary,
-      icon: catMeta.icon,
-      iconBg: catMeta.bg,
-      iconColor: catMeta.color,
-    })
-  );
-
-  const ok = await commitFirestoreOps(ops, 'add-bill-error');
-  if (!ok) return;
-
-  if (nameInput) nameInput.value = '';
-  if (amountInput) amountInput.value = '';
-  if (dueInput) dueInput.value = getTodayDateInputValue();
-  if (noteInput) noteInput.value = '';
-  showFormError('add-bill-error', '');
-
-  closeSheet('add-bill-modal', 'add-bill-modal-backdrop');
-  showToast(
-    freqMeta.repeating && dueDates.length > 1
-      ? `Added "${name}" (${dueDates.length} ${freqMeta.label.toLowerCase()} bills)`
-      : `Bill "${name}" added`
-  );
 }
 
 function collectEditedBillOps(targetBill, editData, updateDueDate, ops, accountDeltas) {
@@ -2453,6 +2680,8 @@ async function applyBillEdit(scope) {
 }
 
 async function handlePayBill() {
+  if (activeSubmitLocks.has('pay-bill')) return;
+
   const bill = state.bills.find((b) => b.id === state.activePayBillId);
   if (!bill) return;
 
@@ -2469,73 +2698,75 @@ async function handlePayBill() {
     return;
   }
 
-  const fb = getFirebaseClient();
-  const catMeta = CATEGORY_META[bill.category] || CATEGORY_META.bills;
-  const ops = [];
-  let accountName = 'External / Cash';
+  return runWithSubmitLock('pay-bill', '#pay-bill-modal button[type="submit"]', 'Recording payment...', async () => {
+    const fb = getFirebaseClient();
+    const catMeta = CATEGORY_META[bill.category] || CATEGORY_META.bills;
+    const ops = [];
+    let accountName = 'External / Cash';
 
-  if (accountId) {
-    const acc = getAccountById(accountId);
-    if (acc) {
-      ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(-amount) } });
-      accountName = acc.name;
+    if (accountId) {
+      const acc = getAccountById(accountId);
+      if (acc) {
+        ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(-amount) } });
+        accountName = acc.name;
+      }
     }
-  }
 
-  const paidAt = new Date();
-  // Record as an expense transaction so Dashboard, Analytics & Settlement stay in sync
-  const tx = {
-    id: generateId('tx'),
-    type: 'expense',
-    amount,
-    accountId: accountId || null,
-    accountName,
-    member,
-    responsibility: bill.responsibility,
-    frequency: bill.frequency,
-    category: bill.category,
-    categoryLabel: catMeta.label,
-    note: bill.name,
-    billId: bill.id,
-    settled: false,
-    date: paidAt,
-  };
+    const paidAt = new Date();
+    // Record as an expense transaction so Dashboard, Analytics & Settlement stay in sync
+    const tx = {
+      id: generateId('tx'),
+      type: 'expense',
+      amount,
+      accountId: accountId || null,
+      accountName,
+      member,
+      responsibility: bill.responsibility,
+      frequency: bill.frequency,
+      category: bill.category,
+      categoryLabel: catMeta.label,
+      note: bill.name,
+      billId: bill.id,
+      settled: false,
+      date: paidAt,
+    };
 
-  ops.push({ type: 'set', collection: 'transactions', id: tx.id, data: tx });
-  ops.push({
-    type: 'update',
-    collection: 'bills',
-    id: bill.id,
-    data: {
-      paid: true,
-      paidAt,
-      paidAmount: amount,
-      paidBy: member,
-      paidAccountName: accountName,
-      paidTxId: tx.id,
-    },
+    ops.push({ type: 'set', collection: 'transactions', id: tx.id, data: tx });
+    ops.push({
+      type: 'update',
+      collection: 'bills',
+      id: bill.id,
+      data: {
+        paid: true,
+        paidAt,
+        paidAmount: amount,
+        paidBy: member,
+        paidAccountName: accountName,
+        paidTxId: tx.id,
+      },
+    });
+
+    const actor = getMemberLabel(member);
+    ops.push(
+      buildActivityOp({
+        kind: 'expense',
+        txId: tx.id,
+        actor,
+        messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> paid bill <span class="font-semibold">${escapeHtml(bill.name)}</span> (<span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span>).`,
+        meta: accountName,
+        icon: 'check-circle-2',
+        iconBg: '#e0faee',
+        iconColor: '#006e49',
+      })
+    );
+
+    const ok = await commitFirestoreOps(ops, 'pay-bill-error');
+    if (!ok) return;
+
+    showFormError('pay-bill-error', '');
+    closePayBillModal();
+    showToast(`Paid ${bill.name} (${formatCurrency(amount)})`);
   });
-
-  const actor = getMemberLabel(member);
-  ops.push(
-    buildActivityOp({
-      kind: 'expense',
-      txId: tx.id,
-      actor,
-      messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> paid bill <span class="font-semibold">${escapeHtml(bill.name)}</span> (<span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span>).`,
-      meta: accountName,
-      icon: 'check-circle-2',
-      iconBg: '#e0faee',
-      iconColor: '#006e49',
-    })
-  );
-
-  const ok = await commitFirestoreOps(ops, 'pay-bill-error');
-  if (!ok) return;
-
-  showFormError('pay-bill-error', '');
-  closePayBillModal();
-  showToast(`Paid ${bill.name} (${formatCurrency(amount)})`);
 }
 
 async function undoBillPayment(billId) {
@@ -2953,9 +3184,14 @@ function renderGoalsPage() {
                     <p class="text-slate-500 text-[12px] leading-snug mt-0.5">${escapeHtml(g.description)}</p>
                   </div>
                 </div>
-                <button type="button" title="Delete goal" onclick="deleteGoal('${escapeHtml(g.id)}')" class="mt-4 w-7 h-7 rounded-full hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center shrink-0 transition-colors">
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                </button>
+                <div class="mt-4 flex items-center gap-1 shrink-0">
+                  <button type="button" title="Edit goal" onclick="openEditGoalModal('${escapeHtml(g.id)}')" class="w-7 h-7 rounded-full hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors">
+                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button type="button" title="Delete goal" onclick="deleteGoal('${escapeHtml(g.id)}')" class="w-7 h-7 rounded-full hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center transition-colors">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
               </div>
 
               <div class="flex items-baseline gap-1.5 mb-2">
@@ -3005,10 +3241,13 @@ function renderGoalsPage() {
                   <p class="text-slate-500 text-[12px] leading-snug mt-0.5">${escapeHtml(g.description)}</p>
                 </div>
               </div>
-              <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-center gap-1 shrink-0">
                 <span class="text-[10px] font-bold px-2.5 py-1 rounded-full" style="background:${completed ? '#b7efd7' : pBadge.bg}; color:${completed ? '#00472f' : pBadge.color}">
                   ${completed ? 'Completed' : pBadge.text}
                 </span>
+                <button type="button" title="Edit goal" onclick="openEditGoalModal('${escapeHtml(g.id)}')" class="w-7 h-7 rounded-full hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
                 <button type="button" title="Delete goal" onclick="deleteGoal('${escapeHtml(g.id)}')" class="w-7 h-7 rounded-full hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center transition-colors">
                   <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                 </button>
