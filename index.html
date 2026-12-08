@@ -405,6 +405,14 @@
               </div>
             </div>
 
+            <!-- Date -->
+            <div class="space-y-1">
+              <label for="track-date-input" class="text-[11px] font-semibold text-slate-600">Date</label>
+              <input id="track-date-input" type="date" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49]" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
             <!-- Member (Who paid/earned) -->
             <div class="space-y-1">
               <label for="track-member-select" class="text-[11px] font-semibold text-slate-600">Member</label>
@@ -417,9 +425,7 @@
                 <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
               </div>
             </div>
-          </div>
 
-          <div class="grid grid-cols-2 gap-3">
             <!-- Responsibility Toggle -->
             <div id="responsibility-wrapper" class="space-y-1">
               <label for="track-responsibility-select" class="text-[11px] font-semibold text-slate-600">Responsibility</label>
@@ -427,6 +433,34 @@
                 <select id="track-responsibility-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
                   <option value="shared">Shared Expense</option>
                   <option value="personal">Personal Expense</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <!-- Category -->
+            <div class="space-y-1">
+              <label for="category-select" class="text-[11px] font-semibold text-slate-600">Category</label>
+              <div class="relative">
+                <select id="category-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
+                  <optgroup label="Income">
+                    <option value="salary_primary">Primary Salary</option>
+                    <option value="salary_side">Side-Project Revenue</option>
+                    <option value="other_income">Other Income</option>
+                  </optgroup>
+                  <optgroup label="Expense">
+                    <option value="food">Food &amp; Dining</option>
+                    <option value="transport">Transportation</option>
+                    <option value="shopping">Shopping</option>
+                    <option value="bills">Bills &amp; Utilities</option>
+                    <option value="entertainment">Entertainment</option>
+                    <option value="rent">Rent / Mortgage</option>
+                    <option value="travel">Travel</option>
+                    <option value="gifts">Gifts</option>
+                    <option value="hobbies">Hobbies</option>
+                  </optgroup>
                 </select>
                 <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
               </div>
@@ -443,32 +477,6 @@
                 </select>
                 <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
               </div>
-            </div>
-          </div>
-
-          <!-- Category -->
-          <div class="space-y-1">
-            <label for="category-select" class="text-[11px] font-semibold text-slate-600">Category</label>
-            <div class="relative">
-              <select id="category-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49]">
-                <optgroup label="Income">
-                  <option value="salary_primary">Primary Salary</option>
-                  <option value="salary_side">Side-Project Revenue</option>
-                  <option value="other_income">Other Income</option>
-                </optgroup>
-                <optgroup label="Expense">
-                  <option value="food">Food &amp; Dining</option>
-                  <option value="transport">Transportation</option>
-                  <option value="shopping">Shopping</option>
-                  <option value="bills">Bills &amp; Utilities</option>
-                  <option value="entertainment">Entertainment</option>
-                  <option value="rent">Rent / Mortgage</option>
-                  <option value="travel">Travel</option>
-                  <option value="gifts">Gifts</option>
-                  <option value="hobbies">Hobbies</option>
-                </optgroup>
-              </select>
-              <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
             </div>
           </div>
 
@@ -1260,6 +1268,154 @@
         <p class="text-center text-[11px] text-slate-400 font-medium">
           Your selected profile is remembered on this device • Switch anytime from the top right.
         </p>
+      </div>
+
+      <!-- ===================== EDIT EXPENSE / TRANSACTION MODAL ===================== -->
+      <div id="edit-tx-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeEditTransactionModal()"></div>
+
+      <div id="edit-tx-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[88%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <h2 id="edit-tx-title" class="text-[15px] font-bold text-slate-800">Edit Expense</h2>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="closeEditTransactionModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <form onsubmit="event.preventDefault(); handleSaveTransactionEdit();" class="px-6 pt-2 pb-7 pb-safe space-y-3.5 overflow-y-auto">
+          <div id="edit-tx-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
+          <!-- Hero Amount -->
+          <div class="bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-center focus-within:border-[#006e49] focus-within:ring-1 focus-within:ring-[#006e49]">
+            <label for="edit-tx-amount-input" class="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Amount</label>
+            <div class="flex items-center justify-center gap-1">
+              <span class="text-slate-400 font-bold text-xl">₱</span>
+              <input id="edit-tx-amount-input" type="number" step="0.01" min="0.01" placeholder="0.00" class="amount-hero-input w-full max-w-[160px] text-center bg-transparent font-bold text-slate-800 outline-none placeholder:text-slate-300" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <!-- Account -->
+            <div class="space-y-1">
+              <label for="edit-tx-account-select" class="text-[11px] font-semibold text-slate-600">Account</label>
+              <div class="relative">
+                <select id="edit-tx-account-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                </select>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+
+            <!-- Date -->
+            <div class="space-y-1">
+              <label for="edit-tx-date-input" class="text-[11px] font-semibold text-slate-600">Date</label>
+              <input id="edit-tx-date-input" type="date" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-semibold text-slate-700 outline-none focus:border-[#006e49]" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <!-- Paid By / Member -->
+            <div class="space-y-1">
+              <label for="edit-tx-member-select" class="text-[11px] font-semibold text-slate-600">Member</label>
+              <div class="relative">
+                <select id="edit-tx-member-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                  <option value="marco">Marco</option>
+                  <option value="chai">Chai</option>
+                  <option value="both">Both (Shared)</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+
+            <!-- Responsibility (Expense only) -->
+            <div id="edit-tx-responsibility-wrapper" class="space-y-1">
+              <label for="edit-tx-responsibility-select" class="text-[11px] font-semibold text-slate-600">Responsibility</label>
+              <div class="relative">
+                <select id="edit-tx-responsibility-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                  <option value="shared">Shared (Split)</option>
+                  <option value="personal">Personal</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+          </div>
+
+          <!-- Category -->
+          <div class="space-y-1">
+            <label for="edit-tx-category-select" class="text-[11px] font-semibold text-slate-600">Category</label>
+            <div class="relative">
+              <select id="edit-tx-category-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49]">
+                <optgroup label="Income">
+                  <option value="salary_primary">Primary Salary</option>
+                  <option value="salary_side">Side-Project Revenue</option>
+                  <option value="other_income">Other Income</option>
+                </optgroup>
+                <optgroup label="Expense">
+                  <option value="food">Food &amp; Dining</option>
+                  <option value="transport">Transportation</option>
+                  <option value="shopping">Shopping</option>
+                  <option value="bills">Bills &amp; Utilities</option>
+                  <option value="entertainment">Entertainment</option>
+                  <option value="rent">Rent / Mortgage</option>
+                  <option value="travel">Travel</option>
+                  <option value="gifts">Gifts</option>
+                  <option value="hobbies">Hobbies</option>
+                </optgroup>
+              </select>
+              <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            </div>
+          </div>
+
+          <!-- Note -->
+          <div class="space-y-1">
+            <label for="edit-tx-note-input" class="text-[11px] font-semibold text-slate-600">Note (Optional)</label>
+            <input id="edit-tx-note-input" type="text" placeholder="What was this for?" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400" />
+          </div>
+
+          <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md transition-colors">
+            Save Changes
+          </button>
+
+          <button type="button" onclick="triggerDeleteFromEditTxModal()" class="w-full bg-[#fbe7e6] hover:bg-[#f7d4d2] text-[#c93b32] font-bold py-2.5 text-[12px] rounded-xl flex items-center justify-center gap-1.5 transition-colors">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Remove Transaction
+          </button>
+        </form>
+      </div>
+
+      <!-- ===================== CONFIRM REMOVE TRANSACTION MODAL ===================== -->
+      <div id="confirm-delete-tx-backdrop" class="absolute inset-0 bg-slate-900/45 z-[95] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeConfirmDeleteTxModal()"></div>
+
+      <div id="confirm-delete-tx-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[105] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 bg-[#fbe7e6] rounded-xl flex items-center justify-center text-[#c93b32]">
+              <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+            </div>
+            <h2 class="text-[15px] font-bold text-slate-800">Remove Transaction?</h2>
+          </div>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="closeConfirmDeleteTxModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <div class="px-6 pt-2 pb-7 pb-safe space-y-3.5 overflow-y-auto">
+          <div id="confirm-delete-tx-summary" class="bg-slate-50 border border-slate-100 rounded-2xl p-3.5">
+            <!-- Dynamically populated -->
+          </div>
+          <p class="text-[11px] text-slate-500 leading-relaxed">
+            This will remove the transaction across all synced devices and restore the affected account balance.
+          </p>
+
+          <button type="button" id="confirm-delete-tx-btn" onclick="confirmDeleteTransaction()" class="w-full bg-[#c93b32] hover:bg-[#b03129] text-white font-bold py-3 text-[13px] rounded-xl shadow-md flex items-center justify-center gap-1.5 transition-colors">
+            <i data-lucide="trash-2" class="w-4 h-4"></i> Yes, Remove Transaction
+          </button>
+
+          <button type="button" onclick="closeConfirmDeleteTxModal()" class="w-full text-slate-500 hover:text-slate-700 font-semibold py-2 text-[12px] rounded-xl transition-colors">
+            Cancel
+          </button>
+        </div>
       </div>
 
       <!-- ===================== CHANGE APP PIN MODAL ===================== -->

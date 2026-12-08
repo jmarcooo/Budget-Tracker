@@ -108,6 +108,8 @@ function createInitialState() {
     selectedAccountId: 'all',
     accountFilter: 'all',
     activeEditAccountId: null,
+    activeEditTxId: null,
+    activeDeleteTxId: null,
     transactions: [],
     goals: [],
     goalContributionsCount: 0,
@@ -135,7 +137,7 @@ function createInitialState() {
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v9';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v10';
 
 let state = createInitialState();
 let toastTimer = null;
@@ -545,12 +547,18 @@ function openAddAccountFromTrack() {
   toggleAddAccountModal();
 }
 
+function resetTrackDateToToday() {
+  const dateInput = document.getElementById('track-date-input');
+  if (dateInput) dateInput.value = getTodayDateInputValue();
+}
+
 function toggleTrackModal() {
   if (isSheetOpen('track-modal')) {
     closeSheet('track-modal', 'track-modal-backdrop');
   } else {
     showFormError('track-error', '');
     syncAccountSelects();
+    resetTrackDateToToday();
     const memberSel = document.getElementById('track-member-select');
     if (memberSel && state.activeUser) memberSel.value = state.activeUser;
     openSheet('track-modal', 'track-modal-backdrop');
@@ -561,6 +569,7 @@ function openTrackModalWithType(type) {
   setTrackType(type);
   showFormError('track-error', '');
   syncAccountSelects();
+  resetTrackDateToToday();
   // Pre-select currently active account on dashboard if a specific visible one is selected
   const select = document.getElementById('track-account-select');
   if (select && state.selectedAccountId !== 'all' && getVisibleAccountById(state.selectedAccountId)) {
@@ -1011,6 +1020,7 @@ async function handleCreateAccount() {
   if (reopenTrack) {
     setTimeout(() => {
       syncAccountSelects();
+      resetTrackDateToToday();
       const trackSel = document.getElementById('track-account-select');
       if (trackSel) trackSel.value = account.id;
       openSheet('track-modal', 'track-modal-backdrop');
@@ -1160,6 +1170,7 @@ function openTrackForAccount(accountId, type) {
   setTrackType(type);
   showFormError('track-error', '');
   syncAccountSelects();
+  resetTrackDateToToday();
   const select = document.getElementById('track-account-select');
   if (select) select.value = accountId;
   const memberSel = document.getElementById('track-member-select');
@@ -1294,6 +1305,7 @@ function setTrackType(type) {
 async function handleSaveTransaction() {
   const amountInput = document.getElementById('track-amount-input');
   const accountSelect = document.getElementById('track-account-select');
+  const dateInput = document.getElementById('track-date-input');
   const memberSelect = document.getElementById('track-member-select');
   const responsibilitySelect = document.getElementById('track-responsibility-select');
   const frequencySelect = document.getElementById('track-frequency-select');
@@ -1302,6 +1314,7 @@ async function handleSaveTransaction() {
 
   const amount = parseFloat(amountInput?.value);
   const accountId = accountSelect?.value || '';
+  const dateStr = dateInput?.value || '';
   const member = memberSelect?.value || 'both';
   const responsibility = state.trackType === 'expense' ? (responsibilitySelect?.value || 'shared') : 'income';
   const frequency = frequencySelect?.value || 'oneoff';
@@ -1331,6 +1344,22 @@ async function handleSaveTransaction() {
     color: '#294c6f',
   };
 
+  const now = new Date();
+  let txDate = now;
+  if (dateStr && dateStr !== getTodayDateInputValue()) {
+    const parsedDay = parseLocalDate(dateStr);
+    if (parsedDay) {
+      txDate = new Date(
+        parsedDay.getFullYear(),
+        parsedDay.getMonth(),
+        parsedDay.getDate(),
+        now.getHours(),
+        now.getMinutes(),
+        now.getSeconds()
+      );
+    }
+  }
+
   const tx = {
     id: generateId('tx'),
     type: state.trackType,
@@ -1344,7 +1373,7 @@ async function handleSaveTransaction() {
     categoryLabel: catMeta.label,
     note,
     settled: false,
-    date: new Date(),
+    date: txDate,
   };
 
   const actor = getMemberLabel(member);
@@ -1360,6 +1389,7 @@ async function handleSaveTransaction() {
           icon: catMeta.icon,
           iconBg: catMeta.bg,
           iconColor: catMeta.color,
+          date: txDate,
         })
       : buildActivityOp({
           kind: 'income',
@@ -1370,6 +1400,7 @@ async function handleSaveTransaction() {
           icon: catMeta.icon,
           iconBg: catMeta.bg,
           iconColor: catMeta.color,
+          date: txDate,
         });
 
   const delta = state.trackType === 'income' ? amount : -amount;
@@ -1390,14 +1421,285 @@ async function handleSaveTransaction() {
   // Reset form
   if (amountInput) amountInput.value = '';
   if (noteInput) noteInput.value = '';
+  resetTrackDateToToday();
   showFormError('track-error', '');
   closeSheet('track-modal', 'track-modal-backdrop');
   showToast(tx.type === 'income' ? `Income ${formatCurrency(amount)} added` : `Expense ${formatCurrency(amount)} logged`);
 }
 
-async function deleteTransaction(txId) {
+function openEditTransactionModal(txId) {
+  const tx = state.transactions.find((t) => t.id === txId);
+  if (!tx || tx.type === 'transfer') return;
+
+  state.activeEditTxId = tx.id;
+  showFormError('edit-tx-error', '');
+
+  const isExpense = tx.type === 'expense';
+  const titleEl = document.getElementById('edit-tx-title');
+  if (titleEl) titleEl.textContent = isExpense ? 'Edit Expense' : 'Edit Income';
+
+  const amountInput = document.getElementById('edit-tx-amount-input');
+  const acctSelect = document.getElementById('edit-tx-account-select');
+  const dateInput = document.getElementById('edit-tx-date-input');
+  const memberSelect = document.getElementById('edit-tx-member-select');
+  const respWrapper = document.getElementById('edit-tx-responsibility-wrapper');
+  const respSelect = document.getElementById('edit-tx-responsibility-select');
+  const catSelect = document.getElementById('edit-tx-category-select');
+  const noteInput = document.getElementById('edit-tx-note-input');
+
+  if (amountInput) amountInput.value = Number(tx.amount).toFixed(2);
+
+  if (acctSelect) {
+    const visibleAccounts = getVisibleAccounts();
+    const opts = [];
+    if (!tx.accountId) {
+      opts.push(`<option value="">External / Cash</option>`);
+    }
+    visibleAccounts.forEach((a) => {
+      opts.push(`<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`);
+    });
+    if (tx.accountId && !visibleAccounts.some((a) => a.id === tx.accountId)) {
+      opts.push(`<option value="${escapeHtml(tx.accountId)}">${escapeHtml(tx.accountName || 'Original Account')}</option>`);
+    }
+    acctSelect.innerHTML = opts.join('');
+    acctSelect.value = tx.accountId || '';
+  }
+
+  if (dateInput) {
+    const d = tx.date instanceof Date ? tx.date : new Date(tx.date);
+    dateInput.value = Number.isNaN(d.getTime()) ? getTodayDateInputValue() : formatDateInputValue(d);
+  }
+
+  if (memberSelect) memberSelect.value = tx.member || 'both';
+  if (respWrapper) respWrapper.classList.toggle('hidden', !isExpense);
+  if (respSelect && isExpense) respSelect.value = tx.responsibility || 'shared';
+
+  if (catSelect) {
+    Array.from(catSelect.querySelectorAll('optgroup')).forEach((group) => {
+      const show = isExpense ? group.label === 'Expense' : group.label === 'Income';
+      group.style.display = show ? '' : 'none';
+      group.disabled = !show;
+    });
+    catSelect.value = tx.category || (isExpense ? 'food' : 'salary_primary');
+  }
+
+  if (noteInput) noteInput.value = tx.note || '';
+
+  openSheet('edit-tx-modal', 'edit-tx-backdrop');
+  refreshIcons();
+}
+
+function closeEditTransactionModal() {
+  state.activeEditTxId = null;
+  closeSheet('edit-tx-modal', 'edit-tx-backdrop');
+}
+
+function triggerDeleteFromEditTxModal() {
+  const txId = state.activeEditTxId;
+  if (!txId) return;
+  closeEditTransactionModal();
+  setTimeout(() => openConfirmDeleteTxModal(txId), 150);
+}
+
+async function handleSaveTransactionEdit() {
+  const tx = state.transactions.find((t) => t.id === state.activeEditTxId);
+  if (!tx) return;
+
+  const amountInput = document.getElementById('edit-tx-amount-input');
+  const acctSelect = document.getElementById('edit-tx-account-select');
+  const dateInput = document.getElementById('edit-tx-date-input');
+  const memberSelect = document.getElementById('edit-tx-member-select');
+  const respSelect = document.getElementById('edit-tx-responsibility-select');
+  const catSelect = document.getElementById('edit-tx-category-select');
+  const noteInput = document.getElementById('edit-tx-note-input');
+
+  const amount = parseFloat(amountInput?.value);
+  const accountId = acctSelect?.value || null;
+  const member = memberSelect?.value || tx.member || 'both';
+  const responsibility = tx.type === 'expense' ? (respSelect?.value || 'shared') : 'income';
+  const category = catSelect?.value || tx.category || (tx.type === 'expense' ? 'food' : 'salary_primary');
+  const note = (noteInput?.value || '').trim();
+  const dateStr = dateInput?.value || '';
+
+  if (Number.isNaN(amount) || amount <= 0) {
+    showFormError('edit-tx-error', 'Please enter a valid amount greater than 0.');
+    return;
+  }
+
+  const fb = getFirebaseClient();
+  const catMeta = CATEGORY_META[category] || {
+    label: category,
+    icon: tx.type === 'expense' ? 'receipt' : 'arrow-down-left',
+    bg: '#f0f4fb',
+    color: '#294c6f',
+  };
+
+  // Preserve original time-of-day if user kept the same calendar date
+  const origDate = tx.date instanceof Date ? tx.date : new Date(tx.date);
+  let updatedDate = origDate;
+  if (dateStr) {
+    const parsedDay = parseLocalDate(dateStr);
+    if (parsedDay) {
+      const origKey = Number.isNaN(origDate.getTime()) ? '' : formatDateInputValue(origDate);
+      if (origKey !== dateStr) {
+        updatedDate = new Date(
+          parsedDay.getFullYear(),
+          parsedDay.getMonth(),
+          parsedDay.getDate(),
+          Number.isNaN(origDate.getTime()) ? 12 : origDate.getHours(),
+          Number.isNaN(origDate.getTime()) ? 0 : origDate.getMinutes(),
+          0
+        );
+      }
+    }
+  }
+
+  const newAcc = accountId ? getAccountById(accountId) : null;
+  const accountName = newAcc ? newAcc.name : accountId ? tx.accountName : 'External / Cash';
+  const ops = [];
+
+  // Reconcile account balance(s) atomically
+  const oldAccId = tx.accountId || null;
+  const oldAcc = oldAccId ? getAccountById(oldAccId) : null;
+
+  if (oldAccId === accountId) {
+    if (newAcc) {
+      const delta = tx.type === 'income' ? amount - tx.amount : tx.amount - amount;
+      if (Math.abs(delta) > 0.0001) {
+        ops.push({ type: 'update', collection: 'accounts', id: newAcc.id, data: { balance: fb.increment(delta) } });
+      }
+    }
+  } else {
+    if (oldAcc) {
+      const reverseDelta = tx.type === 'income' ? -tx.amount : tx.amount;
+      ops.push({ type: 'update', collection: 'accounts', id: oldAcc.id, data: { balance: fb.increment(reverseDelta) } });
+    }
+    if (newAcc) {
+      const applyDelta = tx.type === 'income' ? amount : -amount;
+      ops.push({ type: 'update', collection: 'accounts', id: newAcc.id, data: { balance: fb.increment(applyDelta) } });
+    }
+  }
+
+  ops.push({
+    type: 'update',
+    collection: 'transactions',
+    id: tx.id,
+    data: {
+      amount,
+      accountId,
+      accountName,
+      member,
+      responsibility,
+      category,
+      categoryLabel: catMeta.label,
+      note,
+      date: updatedDate,
+    },
+  });
+
+  // Sync linked activity record(s)
+  const actor = getMemberLabel(member);
+  const displayTitle = note || catMeta.label;
+  const updatedMessageHtml =
+    tx.type === 'expense'
+      ? `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> logged a <span class="font-bold text-[#c93b32]">${formatCurrency(amount)}</span> ${responsibility === 'shared' ? 'shared' : 'personal'} expense for <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`
+      : `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> recorded <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> income from <span class="font-semibold">${escapeHtml(displayTitle)}</span>.`;
+
+  state.activities
+    .filter((a) => a.txId === tx.id)
+    .forEach((a) => {
+      ops.push({
+        type: 'update',
+        collection: 'activities',
+        id: a.id,
+        data: {
+          actor,
+          messageHtml: updatedMessageHtml,
+          meta: accountName + (tx.frequency && tx.frequency !== 'oneoff' ? ` • ${tx.frequency}` : ''),
+          icon: catMeta.icon,
+          iconBg: catMeta.bg,
+          iconColor: catMeta.color,
+          date: updatedDate,
+        },
+      });
+    });
+
+  // Sync linked bill if this expense came from paying a bill
+  if (tx.billId) {
+    const linkedBill = state.bills.find((b) => b.id === tx.billId);
+    if (linkedBill) {
+      ops.push({
+        type: 'update',
+        collection: 'bills',
+        id: linkedBill.id,
+        data: {
+          paidAmount: amount,
+          paidBy: member,
+          paidAccountName: accountName,
+        },
+      });
+    }
+  }
+
+  const ok = await commitFirestoreOps(ops, 'edit-tx-error');
+  if (!ok) return;
+
+  showFormError('edit-tx-error', '');
+  closeEditTransactionModal();
+  showToast(`Saved changes to ${tx.type === 'expense' ? 'expense' : 'income'}`);
+}
+
+function openConfirmDeleteTxModal(txId) {
   const tx = state.transactions.find((t) => t.id === txId);
   if (!tx) return;
+  state.activeDeleteTxId = txId;
+
+  const summaryEl = document.getElementById('confirm-delete-tx-summary');
+  if (summaryEl) {
+    const meta =
+      tx.type === 'transfer'
+        ? { label: 'Transfer', color: '#294c6f' }
+        : CATEGORY_META[tx.category] || { label: tx.categoryLabel || 'Transaction', color: '#294c6f' };
+    const title = tx.note || meta.label;
+    const sub =
+      tx.type === 'transfer'
+        ? `${tx.accountName} → ${tx.toAccountName}`
+        : `${meta.label} • ${tx.accountName || 'External / Cash'}`;
+    const amtColor =
+      tx.type === 'income' ? 'text-[#00895c]' : tx.type === 'transfer' ? 'text-[#294c6f]' : 'text-[#c93b32]';
+    const sign = tx.type === 'income' ? '+' : tx.type === 'transfer' ? '' : '-';
+
+    summaryEl.innerHTML = `
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="font-bold text-[13px] text-slate-800 truncate">${escapeHtml(title)}</p>
+          <p class="text-[11px] text-slate-500 mt-0.5 truncate">${escapeHtml(sub)} • ${formatTimestamp(tx.date)}</p>
+        </div>
+        <p class="font-bold text-[14px] ${amtColor} shrink-0">${sign}${formatCurrency(tx.amount)}</p>
+      </div>
+    `;
+  }
+
+  openSheet('confirm-delete-tx-modal', 'confirm-delete-tx-backdrop');
+  refreshIcons();
+}
+
+function closeConfirmDeleteTxModal() {
+  state.activeDeleteTxId = null;
+  closeSheet('confirm-delete-tx-modal', 'confirm-delete-tx-backdrop');
+}
+
+function deleteTransaction(txId) {
+  openConfirmDeleteTxModal(txId);
+}
+
+async function confirmDeleteTransaction() {
+  const txId = state.activeDeleteTxId;
+  const tx = state.transactions.find((t) => t.id === txId);
+  if (!tx) {
+    closeConfirmDeleteTxModal();
+    return;
+  }
 
   const fb = getFirebaseClient();
   const ops = [];
@@ -1418,6 +1720,26 @@ async function deleteTransaction(txId) {
     }
   }
 
+  // If this expense paid a bill, mark that bill unpaid again
+  if (tx.billId) {
+    const linkedBill = state.bills.find((b) => b.id === tx.billId && b.paidTxId === tx.id);
+    if (linkedBill) {
+      ops.push({
+        type: 'update',
+        collection: 'bills',
+        id: linkedBill.id,
+        data: {
+          paid: false,
+          paidAt: null,
+          paidAmount: null,
+          paidBy: null,
+          paidAccountName: null,
+          paidTxId: null,
+        },
+      });
+    }
+  }
+
   ops.push({ type: 'delete', collection: 'transactions', id: txId });
   state.activities
     .filter((a) => a.txId === txId)
@@ -1425,6 +1747,8 @@ async function deleteTransaction(txId) {
 
   const ok = await commitFirestoreOps(ops);
   if (!ok) return;
+
+  closeConfirmDeleteTxModal();
   showToast('Transaction removed');
 }
 
@@ -1764,7 +2088,7 @@ function setGoalFilter(filter) {
 // Activity Trail Helper
 // ============================================================================
 
-function buildActivityOp({ kind, txId = null, actor, messageHtml, meta, icon, iconBg, iconColor }) {
+function buildActivityOp({ kind, txId = null, actor, messageHtml, meta, icon, iconBg, iconColor, date = new Date() }) {
   const doc = {
     id: generateId('act'),
     kind,
@@ -1775,7 +2099,7 @@ function buildActivityOp({ kind, txId = null, actor, messageHtml, meta, icon, ic
     icon,
     iconBg,
     iconColor,
-    date: new Date(),
+    date,
   };
   return { type: 'set', collection: 'activities', id: doc.id, data: doc };
 }
@@ -2489,7 +2813,7 @@ function renderDashboardPage() {
   if (recentEl) {
     const filtered = selectedAcc
       ? state.transactions.filter((t) => t.accountId === selectedAcc.id || t.toAccountId === selectedAcc.id)
-      : state.transactions;
+      : state.transactions.filter(isTransactionVisibleToActiveUser);
 
     if (filtered.length === 0) {
       recentEl.innerHTML = `
@@ -2522,6 +2846,9 @@ function renderDashboardPage() {
           const amountClass = isIncome ? 'text-[#00895c]' : isTransfer ? 'text-[#294c6f]' : 'text-slate-800';
           const sign = isIncome ? '+' : isTransfer ? '' : '-';
           const divider = i < top5.length - 1 ? '<div class="ml-[56px] h-[1px] w-[calc(100%-56px)] bg-slate-100 my-3"></div>' : '';
+          const editBtn = !isTransfer
+            ? `<button type="button" title="Edit transaction" onclick="openEditTransactionModal('${escapeHtml(tx.id)}')" class="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors shrink-0"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>`
+            : '';
 
           return `
             <div class="flex justify-between items-center gap-2">
@@ -2534,7 +2861,10 @@ function renderDashboardPage() {
                   <p class="text-slate-500 text-[11px] mt-0.5 truncate">${formatTimestamp(tx.date)} • ${escapeHtml(tx.accountName)}</p>
                 </div>
               </div>
-              <span class="font-bold text-[14px] ${amountClass} shrink-0">${sign}${formatCurrency(tx.amount)}</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="font-bold text-[14px] ${amountClass}">${sign}${formatCurrency(tx.amount)}</span>
+                ${editBtn}
+              </div>
             </div>
             ${divider}
           `;
@@ -2846,8 +3176,17 @@ function renderActivityPage() {
             `;
           }
 
-          const deleteBtn = item.txId
-            ? `<button type="button" title="Undo transaction" onclick="deleteTransaction('${escapeHtml(item.txId)}')" class="mt-2 text-[10px] font-bold text-slate-400 hover:text-[#c93b32] inline-flex items-center gap-1 transition-colors"><i data-lucide="trash-2" class="w-3 h-3"></i> Remove</button>`
+          const linkedTx = item.txId ? state.transactions.find((t) => t.id === item.txId) : null;
+          const canEditTx = Boolean(linkedTx && linkedTx.type !== 'transfer');
+          const actionBtns = item.txId
+            ? `<div class="mt-2 flex items-center gap-3">
+                 ${
+                   canEditTx
+                     ? `<button type="button" title="Edit transaction" onclick="openEditTransactionModal('${escapeHtml(item.txId)}')" class="text-[10px] font-bold text-[#006e49] hover:text-[#005a3b] inline-flex items-center gap-1 transition-colors"><i data-lucide="pencil" class="w-3 h-3"></i> Edit</button>`
+                     : ''
+                 }
+                 <button type="button" title="Remove transaction" onclick="deleteTransaction('${escapeHtml(item.txId)}')" class="text-[10px] font-bold text-slate-400 hover:text-[#c93b32] inline-flex items-center gap-1 transition-colors"><i data-lucide="trash-2" class="w-3 h-3"></i> Remove</button>
+               </div>`
             : '';
 
           return `
@@ -2861,7 +3200,7 @@ function renderActivityPage() {
                   <div class="min-w-0">
                     <p class="text-[13px] text-slate-700 leading-snug">${item.messageHtml}</p>
                     <p class="text-[10px] text-slate-500 mt-1.5 font-semibold uppercase tracking-wider">${formatTimestamp(item.date)} • ${escapeHtml(item.meta)}</p>
-                    ${deleteBtn}
+                    ${actionBtns}
                   </div>
                   <div class="p-2 rounded-xl shrink-0" style="background:${item.iconBg || '#f0f4fb'}">
                     <i data-lucide="${item.icon || 'receipt'}" class="w-4 h-4" style="color:${item.iconColor || '#294c6f'}"></i>
@@ -3741,6 +4080,11 @@ function renderCalendarPage() {
               ? `${tx.accountName} → ${tx.toAccountName}`
               : `${meta.label} • ${tx.accountName || 'External'}`;
 
+          const editBtn =
+            tx.type !== 'transfer'
+              ? `<button type="button" title="Edit transaction" onclick="openEditTransactionModal('${escapeHtml(tx.id)}')" class="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>`
+              : '';
+
           return `
             <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 flex items-center justify-between gap-2.5">
               <div class="flex items-center gap-3 min-w-0">
@@ -3752,7 +4096,13 @@ function renderCalendarPage() {
                   <p class="text-[11px] text-slate-500 mt-0.5 truncate">${escapeHtml(sub)}</p>
                 </div>
               </div>
-              <p class="font-bold text-[13px] ${amountClass} shrink-0">${prefix}${formatCurrency(tx.amount)}</p>
+              <div class="flex items-center gap-1 shrink-0">
+                <p class="font-bold text-[13px] ${amountClass} mr-1">${prefix}${formatCurrency(tx.amount)}</p>
+                ${editBtn}
+                <button type="button" title="Remove transaction" onclick="deleteTransaction('${escapeHtml(tx.id)}')" class="w-7 h-7 rounded-lg hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center transition-colors">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
             </div>
           `;
         })
@@ -4801,6 +5151,7 @@ window.addEventListener('DOMContentLoaded', () => {
   renderPinDots('normal');
   renderHeaderUser();
   setTrackType('expense');
+  resetTrackDateToToday();
   syncOwnerSelects();
   syncAccountSelects();
   renderSavingsDrawer();
