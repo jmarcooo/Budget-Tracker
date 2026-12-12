@@ -55,6 +55,7 @@ const CATEGORY_META = {
   other_income: { label: 'Other Income', icon: 'arrow-down-left', bg: '#e0faee', color: '#006e49' },
   // Expense
   food: { label: 'Food & Dining', icon: 'utensils', bg: '#e0faee', color: '#006e49', chartColor: '#006e49' },
+  groceries: { label: 'Groceries', icon: 'shopping-cart', bg: '#dcfce7', color: '#15803d', chartColor: '#16a34a' },
   transport: { label: 'Transportation', icon: 'car', bg: '#fbdfb7', color: '#a86500', chartColor: '#a86500' },
   shopping: { label: 'Shopping', icon: 'shopping-bag', bg: '#fbe7e6', color: '#c93b32', chartColor: '#c93b32' },
   bills: { label: 'Bills & Utilities', icon: 'zap', bg: '#fff3cd', color: '#b97a00', chartColor: '#d97706' },
@@ -139,7 +140,7 @@ function createInitialState() {
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v12';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v13';
 
 let state = createInitialState();
 let toastTimer = null;
