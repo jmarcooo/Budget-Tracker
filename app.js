@@ -140,7 +140,7 @@ function createInitialState() {
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v13';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v14';
 
 let state = createInitialState();
 let toastTimer = null;
@@ -5858,6 +5858,398 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') {
     e.preventDefault();
     clearPinEntry();
+  }
+});
+
+// ============================================================================
+// In-App Calculator Modal (Safe Evaluator + Copy Result + Apply to Amount)
+// ============================================================================
+
+const calcState = {
+  expression: '',
+  lastEvaluatedExpr: '',
+  justEvaluated: false,
+  targetInputId: null,
+  copyResetTimer: null,
+};
+
+const CALC_OPS = new Set(['+', '-', '*', '/']);
+
+function formatCalcDisplayExpr(expr) {
+  if (!expr) return '';
+  return expr
+    .replace(/\*/g, ' × ')
+    .replace(/\//g, ' ÷ ')
+    .replace(/\+/g, ' + ')
+    .replace(/(?<=[\d%])-/g, ' − ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatCalcValue(num) {
+  if (!Number.isFinite(num)) return null;
+  const cleaned = Math.round(num * 1e8) / 1e8;
+  const fixed = Object.is(cleaned, -0) ? 0 : cleaned;
+  return String(fixed);
+}
+
+function formatCalcCurrencyValue(num) {
+  if (!Number.isFinite(num)) return null;
+  const rounded = Math.round(num * 100) / 100;
+  const safe = Object.is(rounded, -0) ? 0 : rounded;
+  return Number.isInteger(safe) ? String(safe) : safe.toFixed(2).replace(/0$/, '');
+}
+
+function evaluateCalcExpression(rawExpr) {
+  let expr = String(rawExpr || '').replace(/\s+/g, '');
+  // Strip trailing operators for live preview
+  while (expr.length > 0 && CALC_OPS.has(expr[expr.length - 1])) {
+    expr = expr.slice(0, -1);
+  }
+  if (!expr) return { value: 0, error: null };
+
+  // Tokenize into numbers (with optional trailing %) and operators
+  const tokens = [];
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i];
+    const expectNumber = tokens.length === 0 || tokens[tokens.length - 1].type === 'op';
+
+    if (expectNumber && (ch === '-' || ch === '+' || ch === '.' || (ch >= '0' && ch <= '9'))) {
+      let numStr = '';
+      if (ch === '-' || ch === '+') {
+        numStr += ch;
+        i += 1;
+      }
+      let dotCount = 0;
+      while (i < expr.length && ((expr[i] >= '0' && expr[i] <= '9') || expr[i] === '.')) {
+        if (expr[i] === '.') dotCount += 1;
+        if (dotCount > 1) return { value: null, error: 'Invalid number' };
+        numStr += expr[i];
+        i += 1;
+      }
+      if (numStr === '' || numStr === '-' || numStr === '+' || numStr === '.' || numStr === '-.') {
+        return { value: null, error: 'Invalid expression' };
+      }
+      let isPercent = false;
+      if (i < expr.length && expr[i] === '%') {
+        isPercent = true;
+        i += 1;
+      }
+      const val = parseFloat(numStr);
+      if (Number.isNaN(val)) return { value: null, error: 'Invalid number' };
+      tokens.push({ type: 'num', value: val, isPercent });
+    } else if (!expectNumber && CALC_OPS.has(ch)) {
+      tokens.push({ type: 'op', value: ch });
+      i += 1;
+    } else {
+      return { value: null, error: 'Invalid expression' };
+    }
+  }
+
+  if (tokens.length === 0 || tokens[tokens.length - 1].type === 'op') {
+    return { value: null, error: 'Invalid expression' };
+  }
+
+  // First pass: resolve standalone/multiplicative percentages and * / precedence
+  const addSubTokens = [];
+  let acc = tokens[0].isPercent ? tokens[0].value / 100 : tokens[0].value;
+
+  for (let idx = 1; idx < tokens.length; idx += 2) {
+    const op = tokens[idx].value;
+    const rhsTok = tokens[idx + 1];
+    if (op === '*' || op === '/') {
+      const rhsVal = rhsTok.isPercent ? rhsTok.value / 100 : rhsTok.value;
+      if (op === '*') {
+        acc = acc * rhsVal;
+      } else {
+        if (Math.abs(rhsVal) < 1e-12) return { value: null, error: 'Cannot divide by 0' };
+        acc = acc / rhsVal;
+      }
+    } else {
+      addSubTokens.push({ type: 'num', value: acc });
+      addSubTokens.push({ type: 'op', value: op });
+      if (rhsTok.isPercent) {
+        // Defer percentage relative to running total in pass 2 (e.g. 500 + 12% = 560)
+        acc = { percentOfBase: rhsTok.value };
+      } else {
+        acc = rhsTok.value;
+      }
+    }
+  }
+  addSubTokens.push({ type: 'num', value: acc });
+
+  // Second pass: left-to-right + and -
+  let result = typeof addSubTokens[0].value === 'object' ? addSubTokens[0].value.percentOfBase / 100 : addSubTokens[0].value;
+  for (let idx = 1; idx < addSubTokens.length; idx += 2) {
+    const op = addSubTokens[idx].value;
+    const rawRhs = addSubTokens[idx + 1].value;
+    const rhs =
+      typeof rawRhs === 'object' && rawRhs !== null && 'percentOfBase' in rawRhs
+        ? result * (rawRhs.percentOfBase / 100)
+        : rawRhs;
+    result = op === '+' ? result + rhs : result - rhs;
+  }
+
+  if (!Number.isFinite(result)) return { value: null, error: 'Math error' };
+  const cleaned = Math.round(result * 1e8) / 1e8;
+  return { value: Object.is(cleaned, -0) ? 0 : cleaned, error: null };
+}
+
+function renderCalculatorDisplay() {
+  const exprEl = document.getElementById('calc-expression-display');
+  const resEl = document.getElementById('calc-result-display');
+  if (!exprEl || !resEl) return;
+
+  if (!calcState.expression) {
+    exprEl.textContent = calcState.lastEvaluatedExpr || '\u00a0';
+    resEl.textContent = '0';
+    resEl.classList.remove('text-[#ff8a80]');
+    resEl.classList.add('text-white');
+    return;
+  }
+
+  const evalRes = evaluateCalcExpression(calcState.expression);
+  const hasOperator = /[+\-*/%]/.test(calcState.expression.slice(1));
+
+  if (calcState.justEvaluated && calcState.lastEvaluatedExpr) {
+    exprEl.textContent = `${calcState.lastEvaluatedExpr} =`;
+  } else {
+    exprEl.textContent = formatCalcDisplayExpr(calcState.expression) || '\u00a0';
+  }
+
+  if (evalRes.error) {
+    resEl.textContent = evalRes.error;
+    resEl.classList.remove('text-white');
+    resEl.classList.add('text-[#ff8a80]');
+  } else {
+    resEl.classList.remove('text-[#ff8a80]');
+    resEl.classList.add('text-white');
+    if (hasOperator || calcState.justEvaluated) {
+      resEl.textContent = formatCalcValue(evalRes.value) ?? '0';
+    } else {
+      resEl.textContent = calcState.expression;
+    }
+  }
+}
+
+function openCalculatorModal(targetInputId = null) {
+  calcState.targetInputId = targetInputId;
+  calcState.lastEvaluatedExpr = '';
+  calcState.justEvaluated = false;
+
+  const targetEl = targetInputId ? document.getElementById(targetInputId) : null;
+  const existingVal = targetEl ? parseFloat(targetEl.value) : NaN;
+  if (!Number.isNaN(existingVal) && existingVal > 0) {
+    calcState.expression = formatCalcValue(existingVal) || '';
+  } else {
+    calcState.expression = '';
+  }
+
+  const applyBtn = document.getElementById('calc-apply-btn');
+  if (applyBtn) {
+    applyBtn.classList.toggle('hidden', !targetInputId);
+  }
+  const copyLabel = document.getElementById('calc-copy-btn-label');
+  if (copyLabel) copyLabel.textContent = 'Copy Result';
+
+  renderCalculatorDisplay();
+  openSheet('calculator-modal', 'calculator-backdrop');
+  refreshIcons();
+}
+
+function closeCalculatorModal() {
+  closeSheet('calculator-modal', 'calculator-backdrop');
+}
+
+function calcClear() {
+  calcState.expression = '';
+  calcState.lastEvaluatedExpr = '';
+  calcState.justEvaluated = false;
+  renderCalculatorDisplay();
+}
+
+function calcBackspace() {
+  if (calcState.justEvaluated) {
+    calcState.justEvaluated = false;
+    calcState.lastEvaluatedExpr = '';
+  }
+  calcState.expression = calcState.expression.slice(0, -1);
+  renderCalculatorDisplay();
+}
+
+function calcPress(token) {
+  const isOp = CALC_OPS.has(token);
+  const expr = calcState.expression;
+
+  if (calcState.justEvaluated) {
+    if (isOp || token === '%') {
+      // Continue chaining from evaluated result
+      calcState.justEvaluated = false;
+      calcState.lastEvaluatedExpr = '';
+    } else {
+      // Start fresh number entry
+      calcState.expression = '';
+      calcState.justEvaluated = false;
+      calcState.lastEvaluatedExpr = '';
+    }
+  }
+
+  const current = calcState.expression;
+  const lastChar = current.slice(-1);
+
+  if (isOp) {
+    if (!current) {
+      if (token === '-') {
+        calcState.expression = '-';
+      }
+    } else if (CALC_OPS.has(lastChar)) {
+      if (current.length > 1 || token === '-') {
+        calcState.expression = current.slice(0, -1) + token;
+      }
+    } else if (lastChar !== '.') {
+      calcState.expression += token;
+    }
+  } else if (token === '%') {
+    if (current && /\d$/.test(current)) {
+      calcState.expression += '%';
+    }
+  } else if (token === '.') {
+    // Prevent multiple decimals in the same number segment
+    const segment = current.split(/[+\-*/]/).pop() || '';
+    if (segment.includes('.') || lastChar === '%') return;
+    calcState.expression += segment === '' ? '0.' : '.';
+  } else if (token === '00') {
+    if (!current || CALC_OPS.has(lastChar)) {
+      calcState.expression += '0';
+    } else if (lastChar !== '%') {
+      const segment = current.split(/[+\-*/]/).pop() || '';
+      if (segment !== '0') calcState.expression += '00';
+    }
+  } else {
+    // Digit 0-9
+    if (lastChar === '%') {
+      calcState.expression += `*${token}`;
+    } else {
+      const segment = current.split(/[+\-*/]/).pop() || '';
+      if (segment === '0') {
+        calcState.expression = current.slice(0, -1) + token;
+      } else {
+        calcState.expression += token;
+      }
+    }
+  }
+
+  renderCalculatorDisplay();
+}
+
+function calcEvaluate() {
+  if (!calcState.expression) return;
+  const evalRes = evaluateCalcExpression(calcState.expression);
+  if (evalRes.error) {
+    renderCalculatorDisplay();
+    return;
+  }
+  const formatted = formatCalcValue(evalRes.value);
+  if (formatted === null) return;
+  calcState.lastEvaluatedExpr = formatCalcDisplayExpr(calcState.expression);
+  calcState.expression = formatted;
+  calcState.justEvaluated = true;
+  renderCalculatorDisplay();
+}
+
+function getCalculatorNumericResult() {
+  if (!calcState.expression) return { value: 0, text: '0', error: null };
+  const evalRes = evaluateCalcExpression(calcState.expression);
+  if (evalRes.error) return { value: null, text: null, error: evalRes.error };
+  const rounded = Math.round(evalRes.value * 100) / 100;
+  const safe = Object.is(rounded, -0) ? 0 : rounded;
+  return { value: safe, text: formatCalcCurrencyValue(safe) || '0', error: null };
+}
+
+async function copyCalculatorResult() {
+  const { text, error } = getCalculatorNumericResult();
+  if (error) {
+    showToast(error);
+    return;
+  }
+
+  let copied = false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+
+  if (!copied) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch {
+      copied = false;
+    }
+  }
+
+  const labelEl = document.getElementById('calc-copy-btn-label');
+  if (labelEl) {
+    labelEl.textContent = copied ? 'Copied!' : 'Result Ready';
+    if (calcState.copyResetTimer) clearTimeout(calcState.copyResetTimer);
+    calcState.copyResetTimer = setTimeout(() => {
+      labelEl.textContent = 'Copy Result';
+    }, 1600);
+  }
+  showToast(copied ? `Copied ${text} to clipboard` : `Result: ${text}`);
+}
+
+function applyCalculatorResult() {
+  const { value, text, error } = getCalculatorNumericResult();
+  if (error) {
+    showToast(error);
+    return;
+  }
+  if (value <= 0) {
+    showToast('Calculate an amount greater than 0');
+    return;
+  }
+
+  const targetEl = calcState.targetInputId ? document.getElementById(calcState.targetInputId) : null;
+  if (targetEl) {
+    targetEl.value = value.toFixed(2);
+    targetEl.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  closeCalculatorModal();
+  showToast(`Applied ₱${text} to amount`);
+}
+
+document.addEventListener('keydown', (e) => {
+  if (!isSheetOpen('calculator-modal')) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closeCalculatorModal();
+  } else if (e.key === 'Enter' || e.key === '=') {
+    e.preventDefault();
+    calcEvaluate();
+  } else if (e.key === 'Backspace') {
+    e.preventDefault();
+    calcBackspace();
+  } else if (e.key === 'c' || e.key === 'C') {
+    e.preventDefault();
+    calcClear();
+  } else if (/^[0-9.%+\-*/]$/.test(e.key)) {
+    e.preventDefault();
+    calcPress(e.key);
   }
 });
 
