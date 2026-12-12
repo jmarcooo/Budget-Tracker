@@ -134,11 +134,12 @@ function createInitialState() {
     trackType: 'expense',
     activeGoalDepositId: null,
     activeEditGoalId: null,
+    activePayCreditCardId: null,
     returnToTrackAfterAddAccount: false,
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v11';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v12';
 
 let state = createInitialState();
 let toastTimer = null;
@@ -570,6 +571,7 @@ function toggleAddAccountModal() {
   } else {
     showFormError('add-account-error', '');
     syncOwnerSelects();
+    syncAccountFormForType('add');
     openSheet('add-account-modal', 'add-account-modal-backdrop');
     setTimeout(() => document.getElementById('account-name-input')?.focus(), 180);
   }
@@ -878,18 +880,57 @@ function closeConfirmEditBillModal() {
 }
 
 // ============================================================================
-// Account Management (Joint Accounts Shared, Personal Accounts Private)
+// Account Management (All Accounts Viewable by Both Users + Credit Cards)
 // ============================================================================
 
 function isAccountVisibleToActiveUser(acc) {
-  if (!acc) return false;
-  if (acc.owner === 'joint') return true;
-  if (!state.activeUser) return false;
-  return acc.owner === state.activeUser;
+  return Boolean(acc);
+}
+
+function isCreditCardAccount(acc) {
+  return Boolean(acc && acc.type === 'credit');
+}
+
+function getCreditCardLimit(acc) {
+  if (!isCreditCardAccount(acc)) return 0;
+  const limit = Number(acc.creditLimit);
+  if (Number.isFinite(limit) && limit > 0) return limit;
+  const initBal = Number(acc.initialBalance);
+  return Number.isFinite(initBal) && initBal > 0 ? initBal : Math.max(0, Number(acc.balance) || 0);
+}
+
+function getCreditCardDue(acc) {
+  if (!isCreditCardAccount(acc)) return 0;
+  return Math.max(0, Math.round((getCreditCardLimit(acc) - (Number(acc.balance) || 0)) * 100) / 100);
+}
+
+function formatDueDayLabel(dueDay) {
+  const day = Number(dueDay);
+  if (!Number.isInteger(day) || day < 1 || day > 31) return 'Statement Balance';
+  const mod100 = day % 100;
+  const suffix =
+    mod100 >= 11 && mod100 <= 13
+      ? 'th'
+      : day % 10 === 1
+        ? 'st'
+        : day % 10 === 2
+          ? 'nd'
+          : day % 10 === 3
+            ? 'rd'
+            : 'th';
+  return `Due every ${day}${suffix}`;
 }
 
 function getVisibleAccounts() {
   return state.accounts.filter(isAccountVisibleToActiveUser);
+}
+
+function getCashAccounts() {
+  return getVisibleAccounts().filter((acc) => !isCreditCardAccount(acc));
+}
+
+function getCreditCardAccounts() {
+  return getVisibleAccounts().filter(isCreditCardAccount);
 }
 
 function getAccountById(id) {
@@ -901,22 +942,31 @@ function getVisibleAccountById(id) {
 }
 
 function getTotalBalance() {
-  return getVisibleAccounts().reduce((sum, acc) => sum + acc.balance, 0);
+  // Credit card remaining credit is displayed on cards/bills but excluded from total cash balance
+  return getCashAccounts().reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
+}
+
+function getTotalCreditCardDue() {
+  return getCreditCardAccounts().reduce((sum, acc) => sum + getCreditCardDue(acc), 0);
+}
+
+function formatAccountOptionLabel(acc) {
+  if (isCreditCardAccount(acc)) {
+    return `${acc.name} (${formatCurrency(acc.balance)} avail • CC)`;
+  }
+  return `${acc.name} (${formatCurrency(acc.balance)})`;
 }
 
 function syncOwnerSelects() {
-  const active = state.activeUser;
-  const activeLabel = active ? `${getMemberLabel(active)} (Private)` : null;
-  const optionsHtml = active
-    ? `<option value="joint">Joint (Shared)</option><option value="${active}">${escapeHtml(activeLabel)}</option>`
-    : `<option value="joint">Joint (Shared)</option>`;
+  const optionsHtml =
+    '<option value="joint">Joint</option><option value="marco">Marco</option><option value="chai">Chai</option>';
 
   ['account-owner-select', 'edit-account-owner-select'].forEach((id) => {
     const sel = document.getElementById(id);
     if (!sel) return;
     const prev = sel.value;
     sel.innerHTML = optionsHtml;
-    if (prev === 'joint' || (active && prev === active)) {
+    if (prev === 'joint' || prev === 'marco' || prev === 'chai') {
       sel.value = prev;
     } else {
       sel.value = 'joint';
@@ -924,14 +974,42 @@ function syncOwnerSelects() {
   });
 }
 
+function syncAccountFormForType(mode) {
+  if (mode === 'add') {
+    const type = document.getElementById('account-type-select')?.value || 'savings';
+    const isCredit = type === 'credit';
+    const balLabel = document.getElementById('account-balance-label');
+    const balInput = document.getElementById('account-balance-input');
+    const creditFields = document.getElementById('account-credit-fields');
+    if (balLabel) balLabel.textContent = isCredit ? 'Credit Limit' : 'Initial Balance';
+    if (balInput) balInput.placeholder = isCredit ? 'e.g. 50000.00' : '0.00';
+    if (creditFields) creditFields.classList.toggle('hidden', !isCredit);
+  } else if (mode === 'edit') {
+    const type = document.getElementById('edit-account-type-select')?.value || 'savings';
+    const isCredit = type === 'credit';
+    const balLabel = document.getElementById('edit-account-balance-label');
+    const creditFields = document.getElementById('edit-account-credit-fields');
+    const limitInput = document.getElementById('edit-account-credit-limit-input');
+    const balInput = document.getElementById('edit-account-balance-input');
+    if (balLabel) balLabel.textContent = isCredit ? 'Remaining Credit' : 'Current Balance';
+    if (creditFields) creditFields.classList.toggle('hidden', !isCredit);
+    if (isCredit && limitInput && !limitInput.value && balInput?.value) {
+      limitInput.value = balInput.value;
+    }
+  }
+  refreshIcons();
+}
+
 function syncAccountSelects() {
   const visibleAccounts = getVisibleAccounts();
+  const cashAccounts = getCashAccounts();
   const trackSel = document.getElementById('track-account-select');
   const noAcctBanner = document.getElementById('track-no-account-banner');
   const fromSel = document.getElementById('transfer-from-select');
   const toSel = document.getElementById('transfer-to-select');
   const goalAcctSel = document.getElementById('goal-deposit-account-select');
   const payBillAcctSel = document.getElementById('pay-bill-account-select');
+  const payCcAcctSel = document.getElementById('pay-cc-account-select');
 
   if (visibleAccounts.length === 0) {
     if (trackSel) {
@@ -944,37 +1022,30 @@ function syncAccountSelects() {
       const prev = trackSel.value;
       trackSel.disabled = false;
       trackSel.innerHTML = visibleAccounts
-        .map(
-          (a) =>
-            `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
-        )
+        .map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(formatAccountOptionLabel(a))}</option>`)
         .join('');
       if (visibleAccounts.some((a) => a.id === prev)) trackSel.value = prev;
     }
     noAcctBanner?.classList.add('hidden');
   }
 
-  const transferOpts = visibleAccounts
-    .map(
-      (a) =>
-        `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
-    )
+  const allAccountOpts = visibleAccounts
+    .map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(formatAccountOptionLabel(a))}</option>`)
     .join('');
 
-  if (fromSel) fromSel.innerHTML = transferOpts;
-  if (toSel) toSel.innerHTML = transferOpts;
+  if (fromSel) fromSel.innerHTML = allAccountOpts;
+  if (toSel) toSel.innerHTML = allAccountOpts;
 
-  const optionalAccountOpts =
+  const optionalAllOpts = '<option value="">External / Cash</option>' + allAccountOpts;
+  const optionalCashOpts =
     '<option value="">External / Cash</option>' +
-    visibleAccounts
-      .map(
-        (a) =>
-          `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`
-      )
+    cashAccounts
+      .map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(formatAccountOptionLabel(a))}</option>`)
       .join('');
 
-  if (goalAcctSel) goalAcctSel.innerHTML = optionalAccountOpts;
-  if (payBillAcctSel) payBillAcctSel.innerHTML = optionalAccountOpts;
+  if (goalAcctSel) goalAcctSel.innerHTML = optionalCashOpts;
+  if (payBillAcctSel) payBillAcctSel.innerHTML = optionalAllOpts;
+  if (payCcAcctSel) payCcAcctSel.innerHTML = optionalCashOpts;
   syncHeaderAccountsShortcut();
 }
 
@@ -1004,43 +1075,69 @@ async function handleCreateAccount() {
   const typeSelect = document.getElementById('account-type-select');
   const ownerSelect = document.getElementById('account-owner-select');
   const balanceInput = document.getElementById('account-balance-input');
+  const usedInput = document.getElementById('account-credit-used-input');
+  const dueDayInput = document.getElementById('account-due-day-input');
 
   const name = (nameInput?.value || '').trim();
   const type = typeSelect?.value || 'savings';
   const owner = ownerSelect?.value || 'joint';
   const rawBalance = balanceInput?.value === '' ? 0 : parseFloat(balanceInput?.value);
+  const isCredit = type === 'credit';
+  const currentUsed = isCredit ? (usedInput?.value === '' ? 0 : parseFloat(usedInput?.value)) : 0;
+  const rawDueDay = isCredit && dueDayInput?.value !== '' ? parseInt(dueDayInput.value, 10) : null;
 
   if (!name) {
     showFormError('add-account-error', 'Please enter an account name.');
     return;
   }
-  if (Number.isNaN(rawBalance) || rawBalance < 0) {
+  if (isCredit) {
+    if (Number.isNaN(rawBalance) || rawBalance <= 0) {
+      showFormError('add-account-error', 'Please enter a credit limit greater than 0.');
+      return;
+    }
+    if (Number.isNaN(currentUsed) || currentUsed < 0) {
+      showFormError('add-account-error', 'Current bill must be 0 or greater.');
+      return;
+    }
+    if (rawDueDay !== null && (Number.isNaN(rawDueDay) || rawDueDay < 1 || rawDueDay > 31)) {
+      showFormError('add-account-error', 'Due day must be between 1 and 31.');
+      return;
+    }
+  } else if (Number.isNaN(rawBalance) || rawBalance < 0) {
     showFormError('add-account-error', 'Initial balance must be 0 or greater.');
     return;
   }
 
+  showFormError('add-account-error', '');
+
   return runWithSubmitLock('create-account', '#add-account-modal button[type="submit"]', 'Saving account...', async () => {
+    const remainingBalance = isCredit ? Math.round((rawBalance - currentUsed) * 100) / 100 : rawBalance;
     const account = {
       id: generateId('acct'),
       name,
       type,
       owner,
-      balance: rawBalance,
+      balance: remainingBalance,
       initialBalance: rawBalance,
+      ...(isCredit ? { creditLimit: rawBalance, dueDay: rawDueDay } : {}),
       createdAt: new Date(),
     };
 
     const actor = owner === 'marco' ? 'Marco' : owner === 'chai' ? 'Chai' : 'Both';
+    const activityMessageHtml = isCredit
+      ? `<span class="font-bold text-slate-800">${escapeHtml(actor === 'Both' ? 'Household' : actor)}</span> added credit card <span class="font-semibold">${escapeHtml(name)}</span> with <span class="font-bold text-[#1c3f60]">${formatCurrency(rawBalance)}</span> limit${currentUsed > 0 ? ` (<span class="font-bold text-[#c93b32]">${formatCurrency(currentUsed)}</span> current bill)` : ''}.`
+      : `<span class="font-bold text-slate-800">${escapeHtml(actor === 'Both' ? 'Household' : actor)}</span> created account <span class="font-semibold">${escapeHtml(name)}</span> with <span class="font-bold text-[#00895c]">${formatCurrency(rawBalance)}</span>.`;
+
     const ops = [
       { type: 'set', collection: 'accounts', id: account.id, data: account },
       buildActivityOp({
         kind: 'account',
         actor,
-        messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor === 'Both' ? 'Household' : actor)}</span> created account <span class="font-semibold">${escapeHtml(name)}</span> with <span class="font-bold text-[#00895c]">${formatCurrency(rawBalance)}</span>.`,
+        messageHtml: activityMessageHtml,
         meta: `${ACCOUNT_TYPE_LABELS[type] || type}`,
-        icon: 'landmark',
-        iconBg: '#e0faee',
-        iconColor: '#006e49',
+        icon: isCredit ? 'credit-card' : 'landmark',
+        iconBg: isCredit ? '#eef3fb' : '#e0faee',
+        iconColor: isCredit ? '#1c3f60' : '#006e49',
       }),
     ];
 
@@ -1050,14 +1147,17 @@ async function handleCreateAccount() {
     // Reset form
     if (nameInput) nameInput.value = '';
     if (balanceInput) balanceInput.value = '';
+    if (usedInput) usedInput.value = '';
+    if (dueDayInput) dueDayInput.value = '';
     if (typeSelect) typeSelect.value = 'savings';
     if (ownerSelect) ownerSelect.value = 'joint';
+    syncAccountFormForType('add');
     showFormError('add-account-error', '');
 
     const reopenTrack = state.returnToTrackAfterAddAccount;
     state.returnToTrackAfterAddAccount = false;
     closeSheet('add-account-modal', 'add-account-modal-backdrop');
-    showToast(`Account "${name}" added`);
+    showToast(isCredit ? `Credit card "${name}" added` : `Account "${name}" added`);
 
     if (reopenTrack) {
       setTimeout(() => {
@@ -1116,11 +1216,20 @@ function openEditAccountModal(accountId) {
   const typeSel = document.getElementById('edit-account-type-select');
   const ownerSel = document.getElementById('edit-account-owner-select');
   const balInput = document.getElementById('edit-account-balance-input');
+  const limitInput = document.getElementById('edit-account-credit-limit-input');
+  const dueDayInput = document.getElementById('edit-account-due-day-input');
 
   if (nameInput) nameInput.value = acc.name;
   if (typeSel) typeSel.value = acc.type || 'savings';
   if (ownerSel) ownerSel.value = acc.owner || 'joint';
-  if (balInput) balInput.value = acc.balance.toFixed(2);
+  if (balInput) balInput.value = Number(acc.balance || 0).toFixed(2);
+  if (limitInput) {
+    limitInput.value = isCreditCardAccount(acc) ? getCreditCardLimit(acc).toFixed(2) : '';
+  }
+  if (dueDayInput) {
+    dueDayInput.value = acc.dueDay ? String(acc.dueDay) : '';
+  }
+  syncAccountFormForType('edit');
 
   openSheet('edit-account-modal', 'edit-account-modal-backdrop');
   setTimeout(() => nameInput?.focus(), 180);
@@ -1141,29 +1250,54 @@ async function handleSaveAccountEdit() {
   const typeSel = document.getElementById('edit-account-type-select');
   const ownerSel = document.getElementById('edit-account-owner-select');
   const balInput = document.getElementById('edit-account-balance-input');
+  const limitInput = document.getElementById('edit-account-credit-limit-input');
+  const dueDayInput = document.getElementById('edit-account-due-day-input');
 
   const name = (nameInput?.value || '').trim();
   const type = typeSel?.value || acc.type;
   const owner = ownerSel?.value || acc.owner;
   const balance = parseFloat(balInput?.value);
+  const isCredit = type === 'credit';
+  const creditLimit = isCredit ? parseFloat(limitInput?.value) : null;
+  const rawDueDay = isCredit && dueDayInput?.value !== '' ? parseInt(dueDayInput.value, 10) : null;
 
   if (!name) {
     showFormError('edit-account-error', 'Please enter an account name.');
     return;
   }
   if (Number.isNaN(balance)) {
-    showFormError('edit-account-error', 'Please enter a valid balance.');
+    showFormError('edit-account-error', isCredit ? 'Please enter a valid remaining credit.' : 'Please enter a valid balance.');
     return;
   }
+  if (isCredit) {
+    if (Number.isNaN(creditLimit) || creditLimit <= 0) {
+      showFormError('edit-account-error', 'Please enter a credit limit greater than 0.');
+      return;
+    }
+    if (rawDueDay !== null && (Number.isNaN(rawDueDay) || rawDueDay < 1 || rawDueDay > 31)) {
+      showFormError('edit-account-error', 'Due day must be between 1 and 31.');
+      return;
+    }
+  }
+
+  showFormError('edit-account-error', '');
 
   return runWithSubmitLock('edit-account', '#edit-account-modal button[type="submit"]', 'Saving changes...', async () => {
     const oldBalance = acc.balance;
+    const updatePayload = {
+      name,
+      type,
+      owner,
+      balance,
+      creditLimit: isCredit ? creditLimit : null,
+      dueDay: isCredit ? rawDueDay : null,
+    };
     const ops = [
       {
         type: 'update',
         collection: 'accounts',
         id: acc.id,
-        data: { name, type, owner, balance },
+        data: updatePayload,
       },
     ];
 
@@ -1184,11 +1318,13 @@ async function handleSaveAccountEdit() {
         buildActivityOp({
           kind: 'account',
           actor: getMemberLabel(state.activeUser || owner),
-          messageHtml: `Adjusted <span class="font-semibold">${escapeHtml(name)}</span> balance to <span class="font-bold text-[#00895c]">${formatCurrency(balance)}</span>.`,
+          messageHtml: isCredit
+            ? `Adjusted <span class="font-semibold">${escapeHtml(name)}</span> remaining credit to <span class="font-bold text-[#1c3f60]">${formatCurrency(balance)}</span>.`
+            : `Adjusted <span class="font-semibold">${escapeHtml(name)}</span> balance to <span class="font-bold text-[#00895c]">${formatCurrency(balance)}</span>.`,
           meta: ACCOUNT_TYPE_LABELS[type] || type,
-          icon: 'landmark',
-          iconBg: '#e0faee',
-          iconColor: '#006e49',
+          icon: isCredit ? 'credit-card' : 'landmark',
+          iconBg: isCredit ? '#eef3fb' : '#e0faee',
+          iconColor: isCredit ? '#1c3f60' : '#006e49',
         })
       );
     }
@@ -1199,6 +1335,144 @@ async function handleSaveAccountEdit() {
     showFormError('edit-account-error', '');
     closeEditAccountModal();
     showToast(`Updated "${name}"`);
+  });
+}
+
+function openPayCreditCardModal(accountId) {
+  const card = getVisibleAccountById(accountId);
+  if (!card || !isCreditCardAccount(card)) return;
+
+  state.activePayCreditCardId = card.id;
+  showFormError('pay-cc-error', '');
+  syncAccountSelects();
+
+  const limit = getCreditCardLimit(card);
+  const due = getCreditCardDue(card);
+
+  const titleEl = document.getElementById('pay-cc-title');
+  if (titleEl) titleEl.textContent = `Pay ${card.name} Bill`;
+
+  const summaryEl = document.getElementById('pay-cc-summary');
+  if (summaryEl) {
+    summaryEl.innerHTML = `
+      <div class="flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="font-bold text-[13px] text-slate-800 truncate">${escapeHtml(card.name)}</p>
+          <p class="text-[11px] text-slate-500 mt-0.5">Remaining: ${formatCurrency(card.balance)} of ${formatCurrency(limit)}</p>
+        </div>
+        <div class="text-right shrink-0">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Bill Due</p>
+          <p class="font-bold text-[15px] ${due > 0 ? 'text-[#c93b32]' : 'text-[#00895c]'}">${formatCurrency(due)}</p>
+        </div>
+      </div>
+    `;
+  }
+
+  const amtInput = document.getElementById('pay-cc-amount-input');
+  if (amtInput) amtInput.value = due > 0 ? due.toFixed(2) : '';
+
+  const acctSel = document.getElementById('pay-cc-account-select');
+  const cashAccounts = getCashAccounts();
+  if (acctSel) {
+    if (state.selectedAccountId !== 'all' && cashAccounts.some((a) => a.id === state.selectedAccountId)) {
+      acctSel.value = state.selectedAccountId;
+    } else if (cashAccounts.length > 0) {
+      acctSel.value = cashAccounts[0].id;
+    } else {
+      acctSel.value = '';
+    }
+  }
+
+  const memberSel = document.getElementById('pay-cc-member-select');
+  if (memberSel) memberSel.value = state.activeUser || 'both';
+
+  openSheet('pay-credit-card-modal', 'pay-credit-card-backdrop');
+  refreshIcons();
+}
+
+function closePayCreditCardModal() {
+  state.activePayCreditCardId = null;
+  closeSheet('pay-credit-card-modal', 'pay-credit-card-backdrop');
+}
+
+async function handlePayCreditCard() {
+  if (activeSubmitLocks.has('pay-cc')) return;
+
+  const card = getAccountById(state.activePayCreditCardId);
+  if (!card || !isCreditCardAccount(card)) return;
+
+  const amountInput = document.getElementById('pay-cc-amount-input');
+  const acctSelect = document.getElementById('pay-cc-account-select');
+  const memberSelect = document.getElementById('pay-cc-member-select');
+
+  const amount = parseFloat(amountInput?.value);
+  const fromAccountId = acctSelect?.value || '';
+  const member = memberSelect?.value || state.activeUser || 'both';
+
+  if (Number.isNaN(amount) || amount <= 0) {
+    showFormError('pay-cc-error', 'Please enter a valid payment amount greater than 0.');
+    return;
+  }
+
+  showFormError('pay-cc-error', '');
+
+  return runWithSubmitLock('pay-cc', '#pay-credit-card-modal button[type="submit"]', 'Recording payment...', async () => {
+    const fb = getFirebaseClient();
+    const ops = [];
+    let fromAccountName = 'External / Cash';
+
+    if (fromAccountId) {
+      const fromAcc = getAccountById(fromAccountId);
+      if (fromAcc) {
+        ops.push({ type: 'update', collection: 'accounts', id: fromAcc.id, data: { balance: fb.increment(-amount) } });
+        fromAccountName = fromAcc.name;
+      }
+    }
+
+    // Restore credit card remaining credit (reduces Bill to Pay)
+    ops.push({ type: 'update', collection: 'accounts', id: card.id, data: { balance: fb.increment(amount) } });
+
+    const paidAt = new Date();
+    // Log as a transfer so spending analytics do not double-count original card charges
+    const tx = {
+      id: generateId('tx'),
+      type: 'transfer',
+      isCreditCardPayment: true,
+      amount,
+      accountId: fromAccountId || null,
+      accountName: fromAccountName,
+      toAccountId: card.id,
+      toAccountName: card.name,
+      member,
+      responsibility: 'transfer',
+      category: 'transfer',
+      categoryLabel: 'Card Payment',
+      note: `Credit card payment: ${card.name}`,
+      date: paidAt,
+    };
+
+    const actor = getMemberLabel(member);
+    ops.push({ type: 'set', collection: 'transactions', id: tx.id, data: tx });
+    ops.push(
+      buildActivityOp({
+        kind: 'account',
+        txId: tx.id,
+        actor,
+        messageHtml: `<span class="font-bold text-slate-800">${escapeHtml(actor)}</span> paid <span class="font-bold text-[#00895c]">${formatCurrency(amount)}</span> toward <span class="font-semibold">${escapeHtml(card.name)}</span> bill.`,
+        meta: fromAccountName,
+        icon: 'credit-card',
+        iconBg: '#e0faee',
+        iconColor: '#006e49',
+        date: paidAt,
+      })
+    );
+
+    const ok = await commitFirestoreOps(ops, 'pay-cc-error');
+    if (!ok) return;
+
+    showFormError('pay-cc-error', '');
+    closePayCreditCardModal();
+    showToast(`Paid ${formatCurrency(amount)} to ${card.name}`);
   });
 }
 
@@ -1237,29 +1511,35 @@ function renderSavingsDrawer() {
           <i data-lucide="wallet" class="w-6 h-6 text-[#006e49]"></i>
         </div>
         <p class="text-[14px] font-bold text-slate-700">No accounts yet</p>
-        <p class="text-[12px] text-slate-500 mt-1">Add a bank account, e-wallet, or cash wallet to start tracking balances.</p>
+        <p class="text-[12px] text-slate-500 mt-1">Add a bank account, e-wallet, cash wallet, or credit card to start tracking.</p>
       </div>
     `;
     refreshIcons();
     return;
   }
 
+  const cashCount = getCashAccounts().length;
+  const ccCount = getCreditCardAccounts().length;
   const totalBal = getTotalBalance();
   const allActive = state.selectedAccountId === 'all';
+  const summarySub =
+    ccCount > 0
+      ? `${cashCount} cash account${cashCount === 1 ? '' : 's'} • ${ccCount} card${ccCount === 1 ? '' : 's'} excluded`
+      : `${cashCount} account${cashCount === 1 ? '' : 's'} combined`;
 
   let html = `
     <div onclick="selectAccount('all')" class="bg-white rounded-2xl p-4 shadow-sm border-2 ${allActive ? 'border-[#006e49] bg-slate-50/70' : 'border-slate-100 hover:border-slate-200'} cursor-pointer transition-colors">
-      <div class="flex justify-between items-center">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 bg-[#1e2e38] rounded-[14px] flex items-center justify-center">
+      <div class="flex justify-between items-center gap-2">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 bg-[#1e2e38] rounded-[14px] flex items-center justify-center shrink-0">
             <i data-lucide="layers" class="w-5 h-5 text-[#3edfa4]"></i>
           </div>
-          <div>
+          <div class="min-w-0">
             <h4 class="font-bold text-[14px] text-slate-800">All Accounts</h4>
-            <p class="text-[11px] text-slate-500">${visibleAccounts.length} account${visibleAccounts.length === 1 ? '' : 's'} combined</p>
+            <p class="text-[11px] text-slate-500 truncate">${summarySub}</p>
           </div>
         </div>
-        <p class="font-bold text-[15px] text-slate-800">${formatCurrency(totalBal)}</p>
+        <p class="font-bold text-[15px] text-slate-800 shrink-0">${formatCurrency(totalBal)}</p>
       </div>
     </div>
   `;
@@ -1267,14 +1547,16 @@ function renderSavingsDrawer() {
   html += visibleAccounts
     .map((acc) => {
       const isSelected = state.selectedAccountId === acc.id;
+      const isCredit = isCreditCardAccount(acc);
+      const due = isCredit ? getCreditCardDue(acc) : 0;
       let iconHtml = `
-        <div class="w-10 h-10 bg-[#e0faee] rounded-[14px] flex items-center justify-center shrink-0">
-          <i data-lucide="landmark" class="w-5 h-5 text-[#006e49]"></i>
+        <div class="w-10 h-10 ${isCredit ? 'bg-[#eef3fb]' : 'bg-[#e0faee]'} rounded-[14px] flex items-center justify-center shrink-0">
+          <i data-lucide="${isCredit ? 'credit-card' : 'landmark'}" class="w-5 h-5 ${isCredit ? 'text-[#1c3f60]' : 'text-[#006e49]'}"></i>
         </div>
       `;
-      if (acc.owner === 'marco') {
+      if (!isCredit && acc.owner === 'marco') {
         iconHtml = renderMemberAvatar('marco', 'w-10 h-10 rounded-[14px] text-[15px] shadow-sm');
-      } else if (acc.owner === 'chai') {
+      } else if (!isCredit && acc.owner === 'chai') {
         iconHtml = renderMemberAvatar('chai', 'w-10 h-10 rounded-[14px] text-[15px] shadow-sm');
       }
       const ownerLabel = acc.owner === 'joint' ? 'Joint' : acc.owner === 'marco' ? 'Marco' : 'Chai';
@@ -1289,7 +1571,14 @@ function renderSavingsDrawer() {
               </div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <p class="font-bold text-[15px] ${acc.balance < 0 ? 'text-[#c93b32]' : 'text-slate-800'}">${formatCurrency(acc.balance)}</p>
+              <div class="text-right">
+                <p class="font-bold text-[14px] ${acc.balance < 0 ? 'text-[#c93b32]' : isCredit ? 'text-[#1c3f60]' : 'text-slate-800'}">${formatCurrency(acc.balance)}</p>
+                ${
+                  isCredit
+                    ? `<p class="text-[10px] font-bold ${due > 0 ? 'text-[#c93b32]' : 'text-[#00895c]'}">${due > 0 ? `Bill: ${formatCurrency(due)}` : 'No bill due'}</p>`
+                    : ''
+                }
+              </div>
               <button type="button" title="Delete account" onclick="deleteAccount('${escapeHtml(acc.id)}', event)" class="w-7 h-7 rounded-full hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center transition-colors">
                 <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
               </button>
@@ -1509,7 +1798,7 @@ function openEditTransactionModal(txId) {
       opts.push(`<option value="">External / Cash</option>`);
     }
     visibleAccounts.forEach((a) => {
-      opts.push(`<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${formatCurrency(a.balance)})</option>`);
+      opts.push(`<option value="${escapeHtml(a.id)}">${escapeHtml(formatAccountOptionLabel(a))}</option>`);
     });
     if (tx.accountId && !visibleAccounts.some((a) => a.id === tx.accountId)) {
       opts.push(`<option value="${escapeHtml(tx.accountId)}">${escapeHtml(tx.accountName || 'Original Account')}</option>`);
@@ -1765,18 +2054,18 @@ async function confirmDeleteTransaction() {
     const ops = [];
 
     // Reverse account balance impact if account still exists
-    const acc = getAccountById(tx.accountId);
+    const acc = tx.accountId ? getAccountById(tx.accountId) : null;
     if (acc) {
       if (tx.type === 'income') {
         ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(-tx.amount) } });
-      } else if (tx.type === 'expense') {
+      } else if (tx.type === 'expense' || tx.type === 'transfer') {
         ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(tx.amount) } });
-      } else if (tx.type === 'transfer') {
-        ops.push({ type: 'update', collection: 'accounts', id: acc.id, data: { balance: fb.increment(tx.amount) } });
-        const toAcc = getAccountById(tx.toAccountId);
-        if (toAcc) {
-          ops.push({ type: 'update', collection: 'accounts', id: toAcc.id, data: { balance: fb.increment(-tx.amount) } });
-        }
+      }
+    }
+    if (tx.type === 'transfer' && tx.toAccountId) {
+      const toAcc = getAccountById(tx.toAccountId);
+      if (toAcc) {
+        ops.push({ type: 'update', collection: 'accounts', id: toAcc.id, data: { balance: fb.increment(-tx.amount) } });
       }
     }
 
@@ -2924,14 +3213,19 @@ function renderDashboardPage() {
   const balanceEl = document.getElementById('dashboard-account-balance');
   const badgeEl = document.getElementById('dashboard-account-badge');
   const deltaEl = document.getElementById('dashboard-monthly-delta');
+  const ccBannerEl = document.getElementById('dashboard-cc-bill-banner');
+  const ccBannerTextEl = document.getElementById('dashboard-cc-bill-text');
   const settlementCard = document.getElementById('dashboard-settlement-card');
   const recentEl = document.getElementById('dashboard-recent-transactions');
 
   if (!titleEl || !balanceEl) return;
 
   const visibleAccounts = getVisibleAccounts();
-  const visibleAccountIds = new Set(visibleAccounts.map((a) => a.id));
+  const cashAccounts = getCashAccounts();
+  const creditCards = getCreditCardAccounts();
+  const cashAccountIds = new Set(cashAccounts.map((a) => a.id));
   const selectedAcc = state.selectedAccountId === 'all' ? null : getVisibleAccountById(state.selectedAccountId);
+  const selectedIsCredit = isCreditCardAccount(selectedAcc);
   const now = new Date();
 
   const relevantTxs = state.transactions.filter((tx) => {
@@ -2942,35 +3236,62 @@ function renderDashboardPage() {
       return tx.accountId === selectedAcc.id || tx.toAccountId === selectedAcc.id;
     }
     if (!tx.accountId && !tx.toAccountId) return true;
-    const fromVisible = tx.accountId ? visibleAccountIds.has(tx.accountId) || !getAccountById(tx.accountId) : false;
-    const toVisible = tx.toAccountId ? visibleAccountIds.has(tx.toAccountId) || !getAccountById(tx.toAccountId) : false;
-    return fromVisible || toVisible;
+    const fromCash = tx.accountId ? cashAccountIds.has(tx.accountId) || !getAccountById(tx.accountId) : false;
+    const toCash = tx.toAccountId ? cashAccountIds.has(tx.toAccountId) || !getAccountById(tx.toAccountId) : false;
+    return fromCash || toCash;
   });
 
   let monthlyNet = 0;
   for (const tx of relevantTxs) {
-    if (tx.type === 'income') monthlyNet += tx.amount;
-    else if (tx.type === 'expense') monthlyNet -= tx.amount;
-    else if (tx.type === 'transfer' && selectedAcc) {
-      if (tx.accountId === selectedAcc.id) monthlyNet -= tx.amount;
-      if (tx.toAccountId === selectedAcc.id) monthlyNet += tx.amount;
+    if (tx.type === 'income') {
+      if (selectedAcc || !isCreditCardAccount(getAccountById(tx.accountId))) {
+        monthlyNet += tx.amount;
+      }
+    } else if (tx.type === 'expense') {
+      if (selectedAcc || !isCreditCardAccount(getAccountById(tx.accountId))) {
+        monthlyNet -= tx.amount;
+      }
+    } else if (tx.type === 'transfer') {
+      if (selectedAcc) {
+        if (tx.accountId === selectedAcc.id) monthlyNet -= tx.amount;
+        if (tx.toAccountId === selectedAcc.id) monthlyNet += tx.amount;
+      } else {
+        // Paying a credit card from a cash account reduces total cash balance
+        const fromIsCash = tx.accountId && cashAccountIds.has(tx.accountId);
+        const toIsCredit = tx.toAccountId && isCreditCardAccount(getAccountById(tx.toAccountId));
+        if (fromIsCash && toIsCredit) monthlyNet -= tx.amount;
+      }
     }
   }
 
   if (selectedAcc) {
-    titleEl.textContent = selectedAcc.name;
+    titleEl.textContent = selectedIsCredit ? `${selectedAcc.name} • Remaining` : selectedAcc.name;
     balanceEl.textContent = formatCurrency(selectedAcc.balance);
     if (badgeEl) badgeEl.textContent = ACCOUNT_TYPE_LABELS[selectedAcc.type] || selectedAcc.type;
   } else {
     titleEl.textContent = 'Total Balance';
     balanceEl.textContent = formatCurrency(getTotalBalance());
     if (badgeEl) {
-      badgeEl.textContent = `${visibleAccounts.length} account${visibleAccounts.length === 1 ? '' : 's'}`;
+      if (creditCards.length > 0) {
+        badgeEl.textContent = `${cashAccounts.length} cash • ${creditCards.length} card${creditCards.length === 1 ? '' : 's'}`;
+      } else {
+        badgeEl.textContent = `${cashAccounts.length} account${cashAccounts.length === 1 ? '' : 's'}`;
+      }
     }
   }
 
   if (deltaEl) {
-    if (monthlyNet > 0) {
+    if (selectedIsCredit) {
+      const limit = getCreditCardLimit(selectedAcc);
+      const due = getCreditCardDue(selectedAcc);
+      if (due > 0) {
+        deltaEl.className = 'text-amber-300 text-[12px] font-bold flex items-center gap-1.5 mt-2';
+        deltaEl.innerHTML = `<i data-lucide="receipt" class="w-4 h-4"></i> Bill to Pay: ${formatCurrency(due)} of ${formatCurrency(limit, false)} limit`;
+      } else {
+        deltaEl.className = 'text-[#3edfa4] text-[12px] font-bold flex items-center gap-1.5 mt-2';
+        deltaEl.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i> Paid off • ${formatCurrency(limit, false)} limit`;
+      }
+    } else if (monthlyNet > 0) {
       deltaEl.className = 'text-[#3edfa4] text-[12px] font-bold flex items-center gap-1.5 mt-2';
       deltaEl.innerHTML = `<i data-lucide="trending-up" class="w-4 h-4"></i> +${formatCurrency(monthlyNet)} this month`;
     } else if (monthlyNet < 0) {
@@ -2979,6 +3300,15 @@ function renderDashboardPage() {
     } else {
       deltaEl.className = 'text-slate-400 text-[12px] font-semibold flex items-center gap-1.5 mt-2';
       deltaEl.innerHTML = `<i data-lucide="minus" class="w-3.5 h-3.5"></i> ₱0.00 this month`;
+    }
+  }
+
+  if (ccBannerEl && ccBannerTextEl) {
+    const totalCcDue = getTotalCreditCardDue();
+    const showBanner = !selectedIsCredit && totalCcDue > 0;
+    ccBannerEl.classList.toggle('hidden', !showBanner);
+    if (showBanner) {
+      ccBannerTextEl.textContent = `Credit Card Bill Due: ${formatCurrency(totalCcDue)}`;
     }
   }
 
@@ -3723,6 +4053,8 @@ function renderBillsPage() {
   const progressSummaryEl = document.getElementById('bills-progress-summary');
   const progressPctEl = document.getElementById('bills-progress-pct');
   const progressBarEl = document.getElementById('bills-progress-bar');
+  const ccSectionEl = document.getElementById('bills-credit-cards-section');
+  const ccListEl = document.getElementById('bills-credit-cards-list');
   const listEl = document.getElementById('bills-list');
 
   if (!listEl) return;
@@ -3750,29 +4082,109 @@ function renderBillsPage() {
       ? state.bills
       : state.bills.filter((b) => getBillMonthKey(b) === state.billMonth);
 
+  const creditCards = getCreditCardAccounts();
+  const unpaidCards = creditCards.filter((c) => getCreditCardDue(c) > 0);
+  const paidOffCards = creditCards.filter((c) => getCreditCardDue(c) <= 0);
+  const creditCardsDueTotal = unpaidCards.reduce((sum, c) => sum + getCreditCardDue(c), 0);
+
   const unpaidBills = monthBills.filter((b) => !b.paid);
   const paidBills = monthBills.filter((b) => b.paid);
   const overdueBills = monthBills.filter((b) => isBillOverdue(b));
 
-  const unpaidTotal = unpaidBills.reduce((sum, b) => sum + b.amount, 0);
+  const unpaidTotal = unpaidBills.reduce((sum, b) => sum + b.amount, 0) + creditCardsDueTotal;
   const paidTotal = paidBills.reduce((sum, b) => sum + (b.paidAmount ?? b.amount), 0);
-  const totalCount = monthBills.length;
-  const pct = totalCount > 0 ? Math.round((paidBills.length / totalCount) * 100) : 0;
+  const totalUnpaidCount = unpaidBills.length + unpaidCards.length;
+  const totalCount = monthBills.length + creditCards.length;
+  const totalPaidCount = paidBills.length + paidOffCards.length;
+  const pct = totalCount > 0 ? Math.round((totalPaidCount / totalCount) * 100) : 0;
 
   if (unpaidTotalEl) unpaidTotalEl.textContent = formatCurrency(unpaidTotal);
   if (unpaidCountEl) {
     unpaidCountEl.textContent =
       overdueBills.length > 0
         ? `${overdueBills.length} overdue`
-        : `${unpaidBills.length} due`;
+        : `${totalUnpaidCount} due`;
   }
   if (paidTotalEl) paidTotalEl.textContent = formatCurrency(paidTotal);
   if (paidCountEl) paidCountEl.textContent = `${paidBills.length} paid`;
   if (progressSummaryEl) {
-    progressSummaryEl.textContent = `${paidBills.length} of ${totalCount} bill${totalCount === 1 ? '' : 's'} paid`;
+    progressSummaryEl.textContent = `${totalPaidCount} of ${totalCount} bill${totalCount === 1 ? '' : 's'} settled`;
   }
   if (progressPctEl) progressPctEl.textContent = `${pct}%`;
   if (progressBarEl) progressBarEl.style.width = `${pct}%`;
+
+  // Render Credit Card Bills section respecting active filter
+  const filteredCards = creditCards.filter((c) => {
+    const due = getCreditCardDue(c);
+    if (state.billFilter === 'unpaid') return due > 0;
+    if (state.billFilter === 'overdue') return false;
+    if (state.billFilter === 'paid') return due <= 0;
+    if (state.billFilter === 'shared') return c.owner === 'joint';
+    return true;
+  });
+
+  if (ccSectionEl && ccListEl) {
+    if (filteredCards.length === 0) {
+      ccSectionEl.classList.add('hidden');
+      ccListEl.innerHTML = '';
+    } else {
+      ccSectionEl.classList.remove('hidden');
+      ccListEl.innerHTML = filteredCards
+        .map((card) => {
+          const limit = getCreditCardLimit(card);
+          const due = getCreditCardDue(card);
+          const usedPct = limit > 0 ? Math.min(100, Math.round((due / limit) * 100)) : 0;
+          const ownerLabel = card.owner === 'joint' ? 'Joint' : card.owner === 'marco' ? 'Marco' : 'Chai';
+          const dueLabel = formatDueDayLabel(card.dueDay);
+          const isDue = due > 0;
+          const badgeHtml = isDue
+            ? '<span class="bg-[#fbe7e6] text-[#c93b32] text-[10px] font-bold px-2.5 py-0.5 rounded-full">Bill Due</span>'
+            : '<span class="bg-[#e0faee] text-[#006e49] text-[10px] font-bold px-2.5 py-0.5 rounded-full inline-flex items-center gap-1"><i data-lucide="check" class="w-3 h-3"></i> Paid Off</span>';
+
+          return `
+            <div class="credit-card-bill-item bg-white rounded-2xl p-4 shadow-sm border ${isDue ? 'border-amber-200' : 'border-[#d3f2e3] bg-[#fafdfb]'}">
+              <div class="flex justify-between items-start gap-2">
+                <div class="flex items-start gap-3 min-w-0">
+                  <div class="w-11 h-11 rounded-[16px] bg-[#eef3fb] flex items-center justify-center shrink-0 mt-0.5">
+                    <i data-lucide="credit-card" class="w-5 h-5 text-[#1c3f60]"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <h4 class="font-bold text-[15px] text-slate-800 truncate">${escapeHtml(card.name)}</h4>
+                    <p class="text-[11px] text-slate-500 font-medium mt-0.5 truncate">${escapeHtml(dueLabel)} • ${ownerLabel}</p>
+                    <p class="text-[11px] text-[#294c6f] font-semibold mt-0.5">Remaining Credit: ${formatCurrency(card.balance)} / ${formatCurrency(limit, false)}</p>
+                  </div>
+                </div>
+                <div class="text-right shrink-0 flex flex-col items-end gap-1">
+                  <p class="font-bold text-[15px] ${isDue ? 'text-[#c93b32]' : 'text-[#00895c]'}">${formatCurrency(due)}</p>
+                  ${badgeHtml}
+                </div>
+              </div>
+
+              <div class="w-full bg-slate-100 rounded-full h-1.5 mt-3 overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-300 ${usedPct >= 80 ? 'bg-[#c93b32]' : usedPct > 0 ? 'bg-amber-500' : 'bg-[#00895c]'}" style="width: ${usedPct}%"></div>
+              </div>
+
+              <div class="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-100">
+                <span class="text-[10px] font-semibold text-slate-500">${usedPct}% of credit limit used</span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="openTrackForAccount('${escapeHtml(card.id)}', 'expense')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold px-2.5 py-1.5 rounded-xl transition-colors">
+                    + Charge
+                  </button>
+                  ${
+                    isDue
+                      ? `<button type="button" onclick="openPayCreditCardModal('${escapeHtml(card.id)}')" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[11px] font-bold px-3.5 py-1.5 rounded-xl inline-flex items-center gap-1 shadow-sm transition-colors">
+                           <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Pay Card
+                         </button>`
+                      : ''
+                  }
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
 
   // Update filter pills
   document.querySelectorAll('.bill-filter-btn').forEach((btn) => {
@@ -3915,39 +4327,51 @@ function renderAccountsPage() {
   const totalBalEl = document.getElementById('accounts-total-balance');
   const totalCountEl = document.getElementById('accounts-total-count');
   const jointTotalEl = document.getElementById('accounts-joint-total');
-  const personalLabelEl = document.getElementById('accounts-personal-label');
-  const personalTotalEl = document.getElementById('accounts-personal-total');
+  const marcoTotalEl = document.getElementById('accounts-marco-total');
+  const chaiTotalEl = document.getElementById('accounts-chai-total');
+  const ccBannerEl = document.getElementById('accounts-cc-due-banner');
+  const ccBannerTextEl = document.getElementById('accounts-cc-due-text');
   const listEl = document.getElementById('accounts-page-list');
 
   if (!listEl) return;
 
   const visibleAccounts = getVisibleAccounts();
-  const activeUser = state.activeUser;
-  const activeLabel = activeUser ? getMemberLabel(activeUser) : 'Personal';
+  const cashAccounts = getCashAccounts();
+  const creditCards = getCreditCardAccounts();
 
   const totalBalance = getTotalBalance();
-  const jointTotal = visibleAccounts.filter((a) => a.owner === 'joint').reduce((s, a) => s + a.balance, 0);
-  const personalTotal = activeUser
-    ? visibleAccounts.filter((a) => a.owner === activeUser).reduce((s, a) => s + a.balance, 0)
-    : 0;
+  const jointTotal = cashAccounts.filter((a) => a.owner === 'joint').reduce((s, a) => s + a.balance, 0);
+  const marcoTotal = cashAccounts.filter((a) => a.owner === 'marco').reduce((s, a) => s + a.balance, 0);
+  const chaiTotal = cashAccounts.filter((a) => a.owner === 'chai').reduce((s, a) => s + a.balance, 0);
+  const totalCcDue = getTotalCreditCardDue();
 
   if (totalBalEl) totalBalEl.textContent = formatCurrency(totalBalance);
   if (totalCountEl) {
-    totalCountEl.textContent = `${visibleAccounts.length} account${visibleAccounts.length === 1 ? '' : 's'} visible`;
+    totalCountEl.textContent =
+      creditCards.length > 0
+        ? `${cashAccounts.length} cash • ${creditCards.length} credit card${creditCards.length === 1 ? '' : 's'} (excluded)`
+        : `${visibleAccounts.length} account${visibleAccounts.length === 1 ? '' : 's'} shared across household`;
   }
   if (jointTotalEl) jointTotalEl.textContent = formatCompactCurrency(jointTotal);
-  if (personalLabelEl) personalLabelEl.textContent = activeUser ? `${activeLabel} (Private)` : 'Personal';
-  if (personalTotalEl) personalTotalEl.textContent = formatCompactCurrency(personalTotal);
+  if (marcoTotalEl) marcoTotalEl.textContent = formatCompactCurrency(marcoTotal);
+  if (chaiTotalEl) chaiTotalEl.textContent = formatCompactCurrency(chaiTotal);
 
-  if (state.accountFilter === 'marco' || state.accountFilter === 'chai') {
-    state.accountFilter = 'personal';
+  if (ccBannerEl && ccBannerTextEl) {
+    const showCcDue = totalCcDue > 0;
+    ccBannerEl.classList.toggle('hidden', !showCcDue);
+    if (showCcDue) {
+      ccBannerTextEl.textContent = `Credit Card Bills Due: ${formatCurrency(totalCcDue)}`;
+    }
+  }
+
+  if (state.accountFilter === 'personal') {
+    state.accountFilter = 'all';
   }
 
   // Update filter pills
   document.querySelectorAll('.account-filter-btn').forEach((btn) => {
     const f = btn.dataset.filter;
     if (f === 'all') btn.textContent = `All (${visibleAccounts.length})`;
-    if (f === 'personal') btn.textContent = activeUser ? activeLabel : 'Personal';
     const isActive = f === state.accountFilter;
     btn.className = isActive
       ? 'account-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm'
@@ -3956,8 +4380,9 @@ function renderAccountsPage() {
 
   const filtered = visibleAccounts.filter((acc) => {
     if (state.accountFilter === 'all') return true;
-    if (state.accountFilter === 'joint') return acc.owner === 'joint';
-    if (state.accountFilter === 'personal') return Boolean(activeUser) && acc.owner === activeUser;
+    if (state.accountFilter === 'joint' || state.accountFilter === 'marco' || state.accountFilter === 'chai') {
+      return acc.owner === state.accountFilter;
+    }
     return acc.type === state.accountFilter;
   });
 
@@ -3986,9 +4411,79 @@ function renderAccountsPage() {
   listEl.innerHTML = filtered
     .map((acc) => {
       const isSelected = state.selectedAccountId === acc.id;
+      const isCredit = isCreditCardAccount(acc);
       const ownerLabel = acc.owner === 'joint' ? 'Joint' : acc.owner === 'marco' ? 'Marco' : 'Chai';
       const typeLabel = ACCOUNT_TYPE_LABELS[acc.type] || acc.type;
       const txCount = state.transactions.filter((t) => t.accountId === acc.id || t.toAccountId === acc.id).length;
+
+      if (isCredit) {
+        const limit = getCreditCardLimit(acc);
+        const due = getCreditCardDue(acc);
+        const usedPct = limit > 0 ? Math.min(100, Math.round((due / limit) * 100)) : 0;
+        const dueDayLabel = formatDueDayLabel(acc.dueDay);
+
+        return `
+          <div class="account-page-card bg-white rounded-2xl p-4 shadow-sm border ${isSelected ? 'border-[#1c3f60] ring-1 ring-[#d1ddf8]' : 'border-slate-100'}">
+            <div class="flex justify-between items-start gap-2">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-11 h-11 bg-[#eef3fb] rounded-[16px] flex items-center justify-center shrink-0">
+                  <i data-lucide="credit-card" class="w-5 h-5 text-[#1c3f60]"></i>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <h4 class="font-bold text-[15px] text-slate-800 truncate">${escapeHtml(acc.name)}</h4>
+                    <span class="bg-[#eef3fb] text-[#1c3f60] text-[9px] font-bold px-2 py-0.5 rounded-full">Credit Card</span>
+                    ${isSelected ? '<span class="bg-[#e0faee] text-[#006e49] text-[9px] font-bold px-2 py-0.5 rounded-full">Active</span>' : ''}
+                  </div>
+                  <p class="text-[11px] text-slate-500 font-medium mt-0.5 truncate">${ownerLabel} • ${escapeHtml(dueDayLabel)} • Not in balance</p>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <p class="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Remaining</p>
+                <p class="font-bold text-[16px] ${acc.balance < 0 ? 'text-[#c93b32]' : 'text-[#1c3f60]'}">${formatCurrency(acc.balance)}</p>
+              </div>
+            </div>
+
+            <div class="mt-3 bg-slate-50 border border-slate-100 rounded-xl px-3 py-2.5">
+              <div class="flex items-center justify-between text-[11px] mb-1.5">
+                <span class="font-semibold text-slate-500">Limit: ${formatCurrency(limit, false)}</span>
+                <span class="font-bold ${due > 0 ? 'text-[#c93b32]' : 'text-[#00895c]'}">
+                  ${due > 0 ? `Bill to Pay: ${formatCurrency(due)}` : 'Paid off (₱0.00 due)'}
+                </span>
+              </div>
+              <div class="w-full bg-slate-200/80 rounded-full h-1.5 overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-300 ${usedPct >= 80 ? 'bg-[#c93b32]' : usedPct > 0 ? 'bg-amber-500' : 'bg-[#00895c]'}" style="width: ${usedPct}%"></div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 mt-3.5 pt-3 border-t border-slate-100">
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="openTrackForAccount('${escapeHtml(acc.id)}', 'expense')" class="bg-[#fbe7e6] hover:bg-[#f6d3d1] text-[#c93b32] text-[10.5px] font-bold px-2.5 py-1.5 rounded-lg transition-colors">
+                  - Charge
+                </button>
+                ${
+                  due > 0
+                    ? `<button type="button" onclick="openPayCreditCardModal('${escapeHtml(acc.id)}')" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[10.5px] font-bold px-2.5 py-1.5 rounded-lg transition-colors">
+                         Pay Bill
+                       </button>`
+                    : ''
+                }
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" title="View on Dashboard" onclick="viewAccountOnDashboard('${escapeHtml(acc.id)}')" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-[#1c3f60] flex items-center justify-center transition-colors">
+                  <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" title="Edit account" onclick="openEditAccountModal('${escapeHtml(acc.id)}')" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" title="Delete account" onclick="deleteAccount('${escapeHtml(acc.id)}', event)" class="w-8 h-8 rounded-xl hover:bg-[#fbe7e6] text-slate-400 hover:text-[#c93b32] flex items-center justify-center transition-colors">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
 
       let avatarHtml = `
         <div class="w-11 h-11 bg-[#e0faee] rounded-[16px] flex items-center justify-center shrink-0">

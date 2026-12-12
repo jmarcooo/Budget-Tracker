@@ -247,7 +247,7 @@
               <div class="space-y-1">
                 <label for="account-type-select" class="text-[11px] font-semibold text-slate-600">Account Type</label>
                 <div class="relative">
-                  <select id="account-type-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
+                  <select id="account-type-select" onchange="syncAccountFormForType('add')" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] truncate pr-8">
                     <option value="savings">Savings</option>
                     <option value="wallet">E-Wallet</option>
                     <option value="cash">Cash</option>
@@ -271,12 +271,33 @@
               </div>
             </div>
 
-            <!-- Initial Balance -->
+            <!-- Initial Balance / Credit Limit -->
             <div class="space-y-1">
-              <label for="account-balance-input" class="text-[11px] font-semibold text-slate-600">Initial Balance</label>
+              <label id="account-balance-label" for="account-balance-input" class="text-[11px] font-semibold text-slate-600">Initial Balance</label>
               <div class="flex items-center w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus-within:border-[#006e49] focus-within:ring-1 focus-within:ring-[#006e49]">
                 <span class="text-slate-400 font-bold mr-2 text-[12px]">₱</span>
                 <input id="account-balance-input" type="number" step="0.01" min="0" placeholder="0.00" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none placeholder:text-slate-400" />
+              </div>
+            </div>
+
+            <!-- Credit Card Extra Fields -->
+            <div id="account-credit-fields" class="hidden space-y-3">
+              <div class="grid grid-cols-2 gap-3">
+                <div class="space-y-1">
+                  <label for="account-credit-used-input" class="text-[11px] font-semibold text-slate-600">Current Bill (Opt.)</label>
+                  <div class="flex items-center w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus-within:border-[#006e49]">
+                    <span class="text-slate-400 font-bold mr-1.5 text-[12px]">₱</span>
+                    <input id="account-credit-used-input" type="number" step="0.01" min="0" placeholder="0.00" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none placeholder:text-slate-400" />
+                  </div>
+                </div>
+                <div class="space-y-1">
+                  <label for="account-due-day-input" class="text-[11px] font-semibold text-slate-600">Due Day (Opt.)</label>
+                  <input id="account-due-day-input" type="number" min="1" max="31" placeholder="e.g. 15" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] placeholder:text-slate-400" />
+                </div>
+              </div>
+              <div class="bg-[#eef3fb] border border-[#d1ddf8] rounded-xl px-3 py-2.5 text-[11px] text-[#294c6f] leading-relaxed flex items-start gap-2">
+                <i data-lucide="credit-card" class="w-4 h-4 shrink-0 mt-0.5 text-[#1c3f60]"></i>
+                <span>Remaining credit will be shown on your card without counting toward Total Balance. Any amount spent will appear as a bill to pay.</span>
               </div>
             </div>
           </div>
@@ -313,7 +334,7 @@
               <div class="space-y-1">
                 <label for="edit-account-type-select" class="text-[11px] font-semibold text-slate-600">Account Type</label>
                 <div class="relative">
-                  <select id="edit-account-type-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                  <select id="edit-account-type-select" onchange="syncAccountFormForType('edit')" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
                     <option value="savings">Savings</option>
                     <option value="wallet">E-Wallet</option>
                     <option value="cash">Cash</option>
@@ -337,16 +358,93 @@
             </div>
 
             <div class="space-y-1">
-              <label for="edit-account-balance-input" class="text-[11px] font-semibold text-slate-600">Current Balance</label>
+              <label id="edit-account-balance-label" for="edit-account-balance-input" class="text-[11px] font-semibold text-slate-600">Current Balance</label>
               <div class="flex items-center w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus-within:border-[#006e49]">
                 <span class="text-slate-400 font-bold mr-2 text-[12px]">₱</span>
                 <input id="edit-account-balance-input" type="number" step="0.01" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none" />
               </div>
             </div>
+
+            <div id="edit-account-credit-fields" class="hidden space-y-3">
+              <div class="grid grid-cols-2 gap-3">
+                <div class="space-y-1">
+                  <label for="edit-account-credit-limit-input" class="text-[11px] font-semibold text-slate-600">Credit Limit</label>
+                  <div class="flex items-center w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 focus-within:border-[#006e49]">
+                    <span class="text-slate-400 font-bold mr-1.5 text-[12px]">₱</span>
+                    <input id="edit-account-credit-limit-input" type="number" step="0.01" min="1" class="w-full bg-transparent font-medium text-[12px] text-slate-700 outline-none" />
+                  </div>
+                </div>
+                <div class="space-y-1">
+                  <label for="edit-account-due-day-input" class="text-[11px] font-semibold text-slate-600">Due Day (Opt.)</label>
+                  <input id="edit-account-due-day-input" type="number" min="1" max="31" placeholder="e.g. 15" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] placeholder:text-slate-400" />
+                </div>
+              </div>
+              <p class="text-[11px] text-slate-500 leading-relaxed">
+                Bill to Pay is calculated automatically as Credit Limit minus Remaining Credit.
+              </p>
+            </div>
           </div>
 
           <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2 transition-colors">
             Save Account
+          </button>
+        </form>
+      </div>
+
+      <!-- ===================== PAY CREDIT CARD BILL MODAL ===================== -->
+      <div id="pay-credit-card-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closePayCreditCardModal()"></div>
+
+      <div id="pay-credit-card-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <h2 id="pay-cc-title" class="text-[15px] font-bold text-slate-800 truncate pr-2">Pay Credit Card Bill</h2>
+          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="closePayCreditCardModal()">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <form onsubmit="event.preventDefault(); handlePayCreditCard();" class="px-6 pt-2 pb-7 pb-safe space-y-4 overflow-y-auto">
+          <div id="pay-cc-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
+          <div id="pay-cc-summary" class="bg-slate-50 border border-slate-100 rounded-2xl p-3.5">
+            <!-- Dynamically populated -->
+          </div>
+
+          <div class="flex flex-col items-center py-1">
+            <span class="text-[11px] text-slate-500 font-semibold mb-1">Payment Amount</span>
+            <div class="flex items-center text-2xl font-bold text-slate-800">
+              <span class="text-[13px] mr-1 text-slate-400">₱</span>
+              <input id="pay-cc-amount-input" type="number" step="0.01" min="0.01" placeholder="0.00" class="amount-hero-input w-full max-w-[160px] text-center bg-transparent outline-none placeholder:text-slate-300" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label for="pay-cc-account-select" class="text-[11px] font-semibold text-slate-600">Pay From</label>
+              <div class="relative">
+                <select id="pay-cc-account-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                  <option value="">External / Cash</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <label for="pay-cc-member-select" class="text-[11px] font-semibold text-slate-600">Paid By</label>
+              <div class="relative">
+                <select id="pay-cc-member-select" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[12px] appearance-none font-semibold text-slate-700 outline-none focus:border-[#006e49] truncate pr-8">
+                  <option value="both">Both (Shared)</option>
+                  <option value="marco">Marco</option>
+                  <option value="chai">Chai</option>
+                </select>
+                <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md mt-2 transition-colors">
+            Confirm Payment
           </button>
         </form>
       </div>
