@@ -907,28 +907,6 @@
         </form>
       </div>
 
-      <!-- ===================== SETTLEMENT DETAILS MODAL ===================== -->
-      <div id="settlement-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="toggleSettlementModal()"></div>
-
-      <div id="settlement-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[85%]">
-        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
-
-        <div class="flex justify-between items-center px-6 py-2 shrink-0">
-          <h2 class="text-[15px] font-bold text-slate-800">Shared Balance Details</h2>
-          <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="toggleSettlementModal()">
-            <i data-lucide="x" class="w-3.5 h-3.5"></i>
-          </button>
-        </div>
-
-        <div class="px-6 pt-2 pb-6 space-y-4 overflow-y-auto">
-          <div id="settlement-modal-summary" class="bg-[#eef3fb] rounded-2xl p-4 text-center"></div>
-          <div id="settlement-modal-list" class="space-y-2.5 max-h-60 overflow-y-auto"></div>
-          <button type="button" id="settlement-modal-settle-btn" onclick="handleSettleUp(); toggleSettlementModal();" class="w-full bg-[#1c3f60] hover:bg-[#15314b] text-white font-bold py-3 text-[13px] rounded-xl shadow-md transition-colors">
-            Mark as Settled
-          </button>
-        </div>
-      </div>
-
       <!-- ===================== MORE / QUICK ACTIONS DRAWER ===================== -->
       <div id="more-drawer-backdrop" class="absolute inset-0 bg-slate-900/40 z-[60] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="toggleMoreDrawer()"></div>
 

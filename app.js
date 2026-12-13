@@ -142,7 +142,7 @@ function createInitialState() {
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v18';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v19';
 
 let state = createInitialState();
 let toastTimer = null;
@@ -283,9 +283,6 @@ function applyRealtimeCollection(name, items) {
     renderSavingsDrawer();
   } else if (name === 'transactions') {
     state.transactions = [...items].sort((a, b) => toTimestampMs(b.date) - toTimestampMs(a.date));
-    if (isSheetOpen('settlement-modal')) {
-      renderSettlementModal();
-    }
   } else if (name === 'goals') {
     state.goals = [...items]
       .map((g) => ({
@@ -684,15 +681,6 @@ function openGoalDepositModal(goalId) {
 function closeGoalDepositModal() {
   state.activeGoalDepositId = null;
   closeSheet('goal-deposit-modal', 'goal-deposit-modal-backdrop');
-}
-
-function toggleSettlementModal() {
-  if (isSheetOpen('settlement-modal')) {
-    closeSheet('settlement-modal', 'settlement-modal-backdrop');
-  } else {
-    renderSettlementModal();
-    openSheet('settlement-modal', 'settlement-modal-backdrop');
-  }
 }
 
 function toggleMoreDrawer() {
@@ -2269,111 +2257,6 @@ async function handleTransfer() {
 }
 
 // ============================================================================
-// Settlement (Who Owes Whom)
-// ============================================================================
-
-function computeSettlement() {
-  // Shared expenses paid by a single member split 50/50:
-  // If Chai pays ₱1000 shared -> Marco owes Chai ₱500 (+500)
-  // If Marco pays ₱1000 shared -> Chai owes Marco ₱500 (-500)
-  const items = state.transactions.filter(
-    (t) => t.type === 'expense' && t.responsibility === 'shared' && !t.settled && (t.member === 'marco' || t.member === 'chai')
-  );
-
-  let marcoOwesChai = 0;
-  for (const tx of items) {
-    const half = tx.amount / 2;
-    if (tx.member === 'chai') marcoOwesChai += half;
-    else if (tx.member === 'marco') marcoOwesChai -= half;
-  }
-
-  return {
-    net: marcoOwesChai, // > 0 => Marco owes Chai; < 0 => Chai owes Marco
-    amount: Math.abs(marcoOwesChai),
-    items,
-    latestNote: items[0] ? items[0].note || items[0].categoryLabel : '',
-  };
-}
-
-async function handleSettleUp() {
-  const settlement = computeSettlement();
-  if (settlement.amount < 0.01) {
-    showToast('Already settled up!');
-    return;
-  }
-
-  const payer = settlement.net > 0 ? 'Marco' : 'Chai';
-  const receiver = settlement.net > 0 ? 'Chai' : 'Marco';
-
-  const ops = settlement.items.map((tx) => ({
-    type: 'update',
-    collection: 'transactions',
-    id: tx.id,
-    data: { settled: true },
-  }));
-
-  ops.push(
-    buildActivityOp({
-      kind: 'expense',
-      actor: payer,
-      messageHtml: `<span class="font-bold text-slate-800">${payer}</span> settled <span class="font-bold text-[#00895c]">${formatCurrency(settlement.amount)}</span> with <span class="font-bold text-slate-800">${receiver}</span>.`,
-      meta: 'Shared Balance Settled',
-      icon: 'check-circle-2',
-      iconBg: '#e0faee',
-      iconColor: '#006e49',
-    })
-  );
-
-  const ok = await commitFirestoreOps(ops);
-  if (!ok) return;
-  showToast(`Settled ${formatCurrency(settlement.amount)}`);
-}
-
-function renderSettlementModal() {
-  const settlement = computeSettlement();
-  const summaryEl = document.getElementById('settlement-modal-summary');
-  const listEl = document.getElementById('settlement-modal-list');
-  const settleBtn = document.getElementById('settlement-modal-settle-btn');
-
-  if (!summaryEl || !listEl) return;
-
-  if (settlement.amount < 0.01) {
-    summaryEl.innerHTML = `
-      <p class="text-[12px] font-semibold text-slate-500">Current Balance</p>
-      <p class="text-[20px] font-bold text-[#006e49] mt-0.5">All Settled Up</p>
-    `;
-    listEl.innerHTML = `<p class="text-center text-[12px] text-slate-400 py-4">No unsettled shared expenses.</p>`;
-    if (settleBtn) settleBtn.classList.add('hidden');
-    return;
-  }
-
-  const label = settlement.net > 0 ? 'Marco owes Chai' : 'Chai owes Marco';
-  summaryEl.innerHTML = `
-    <p class="text-[12px] font-semibold text-[#345b80]">${label}</p>
-    <p class="text-[24px] font-bold text-[#1c3f60] mt-0.5">${formatCurrency(settlement.amount)}</p>
-    <p class="text-[11px] text-slate-500 mt-1">Based on ${settlement.items.length} unsettled shared expense${settlement.items.length === 1 ? '' : 's'}</p>
-  `;
-
-  listEl.innerHTML = settlement.items
-    .map((tx) => {
-      const payer = getMemberLabel(tx.member);
-      const title = tx.note || tx.categoryLabel;
-      return `
-        <div class="flex items-center justify-between bg-slate-50 rounded-xl p-3 border border-slate-100">
-          <div class="min-w-0 pr-2">
-            <p class="text-[13px] font-bold text-slate-800 truncate">${escapeHtml(title)}</p>
-            <p class="text-[11px] text-slate-500">Paid by ${payer} • Total ${formatCurrency(tx.amount)}</p>
-          </div>
-          <span class="text-[12px] font-bold text-[#1c3f60] shrink-0">50% = ${formatCurrency(tx.amount / 2)}</span>
-        </div>
-      `;
-    })
-    .join('');
-
-  if (settleBtn) settleBtn.classList.remove('hidden');
-}
-
-// ============================================================================
 // Goals Management
 // ============================================================================
 
@@ -3220,7 +3103,7 @@ async function handlePayBill() {
     }
 
     const paidAt = new Date();
-    // Record as an expense transaction so Dashboard, Analytics & Settlement stay in sync
+    // Record as an expense transaction so Dashboard & Analytics stay in sync
     const tx = {
       id: generateId('tx'),
       type: 'expense',
@@ -3432,7 +3315,6 @@ function renderDashboardPage() {
   const badgeEl = document.getElementById('dashboard-account-badge');
   const deltaEl = document.getElementById('dashboard-monthly-delta');
   const ccSummaryEl = document.getElementById('dashboard-credit-card-summary');
-  const settlementCard = document.getElementById('dashboard-settlement-card');
   const recentEl = document.getElementById('dashboard-recent-transactions');
 
   if (!titleEl || !balanceEl) return;
@@ -3520,64 +3402,6 @@ function renderDashboardPage() {
     const showCcSummary = !selectedIsCredit && activeUserCards.length > 0;
     ccSummaryEl.classList.toggle('hidden', !showCcSummary);
     ccSummaryEl.innerHTML = showCcSummary ? buildCreditCardSummaryHtml(activeUserCards) : '';
-  }
-
-  // Settlement widget
-  if (settlementCard) {
-    const settlement = computeSettlement();
-    if (settlement.amount < 0.01) {
-      settlementCard.innerHTML = `
-        <div class="absolute top-0 right-0 bg-[#a6bff3] text-[#1c3f60] text-[10px] font-bold px-3 py-1 rounded-bl-xl z-10">
-          Running Balance
-        </div>
-        <div class="flex justify-between items-center z-10 relative pt-2">
-          <div class="flex items-center gap-3">
-            <div class="flex -space-x-3">
-              ${renderMemberAvatar('marco', 'w-10 h-10 rounded-full text-[14px] border-2 border-white shadow-sm relative z-10')}
-              ${renderMemberAvatar('chai', 'w-10 h-10 rounded-full text-[14px] border-2 border-[#d1ddf8] shadow-sm relative z-0')}
-            </div>
-            <div>
-              <h4 class="font-bold text-[14px] text-[#1c3f60]">All Settled Up</h4>
-              <p class="text-[11px] text-[#345b80] mt-0.5 font-medium">Log a shared expense to track splits</p>
-            </div>
-          </div>
-          <div class="text-right">
-            <p class="font-bold text-[15px] text-[#1c3f60]">₱0.00</p>
-          </div>
-        </div>
-      `;
-    } else {
-      const headline = settlement.net > 0 ? 'Marco owes Chai' : 'Chai owes Marco';
-      const sub = settlement.latestNote ? `Latest: ${settlement.latestNote}` : 'Shared expenses';
-      settlementCard.innerHTML = `
-        <div class="absolute top-0 right-0 bg-[#a6bff3] text-[#1c3f60] text-[10px] font-bold px-3 py-1 rounded-bl-xl z-10">
-          Running Balance
-        </div>
-        <div class="flex justify-between items-center z-10 relative pt-2">
-          <div class="flex items-center gap-3 min-w-0 pr-2">
-            <div class="flex -space-x-3 shrink-0">
-              ${renderMemberAvatar('marco', 'w-10 h-10 rounded-full text-[14px] border-2 border-white shadow-sm relative z-10')}
-              ${renderMemberAvatar('chai', 'w-10 h-10 rounded-full text-[14px] border-2 border-[#d1ddf8] shadow-sm relative z-0')}
-            </div>
-            <div class="min-w-0">
-              <h4 class="font-bold text-[14px] text-[#1c3f60]">${headline}</h4>
-              <p class="text-[11px] text-[#345b80] mt-0.5 font-semibold truncate">${escapeHtml(sub)}</p>
-            </div>
-          </div>
-          <div class="text-right shrink-0">
-            <p class="font-bold text-[15px] text-[#1c3f60]">${formatCurrency(settlement.amount)}</p>
-          </div>
-        </div>
-        <div class="mt-4 flex gap-2 relative z-10">
-          <button type="button" onclick="handleSettleUp()" class="flex-1 bg-white hover:bg-slate-50 text-[#294c6f] font-bold text-[12px] py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-colors">
-            <i data-lucide="check-circle-2" class="w-4 h-4"></i> Settle Up
-          </button>
-          <button type="button" onclick="toggleSettlementModal()" class="flex-1 bg-[#1c3f60] hover:bg-[#15314b] text-white font-bold text-[12px] py-2 rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition-colors">
-            <i data-lucide="history" class="w-4 h-4"></i> Details
-          </button>
-        </div>
-      `;
-    }
   }
 
   // Recent Transactions (supports live search)
@@ -5182,19 +5006,6 @@ function getPageSkeletonHtml(pageName) {
             </div>`
             )
             .join('')}
-        </div>
-        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 flex items-center justify-between">
-          <div class="flex items-center gap-3">
-            <div class="flex -space-x-2">
-              <div class="w-10 h-10 rounded-full skeleton-shimmer border-2 border-white"></div>
-              <div class="w-10 h-10 rounded-full skeleton-shimmer border-2 border-white"></div>
-            </div>
-            <div class="space-y-2">
-              <div class="h-3.5 w-28 rounded-full skeleton-shimmer"></div>
-              <div class="h-2.5 w-40 rounded-full skeleton-shimmer"></div>
-            </div>
-          </div>
-          <div class="h-4 w-14 rounded-full skeleton-shimmer"></div>
         </div>
         <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3.5">
           <div class="flex items-center justify-between">
