@@ -11,6 +11,36 @@
     </div>
   </div>
 
+  <!-- Search Transactions & Activity -->
+  <div class="space-y-2">
+    <div class="relative">
+      <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+      <input
+        id="activity-search-input"
+        type="text"
+        enterkeyhint="search"
+        autocomplete="off"
+        oninput="setActivitySearch(this.value)"
+        placeholder="Search note, category, account, amount..."
+        aria-label="Search transactions"
+        class="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-9 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400 shadow-sm"
+      />
+      <button
+        id="activity-search-clear"
+        type="button"
+        onclick="clearActivitySearch()"
+        aria-label="Clear search"
+        class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors"
+      >
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <div id="activity-search-meta" class="hidden flex items-center justify-between text-[11px] px-0.5">
+      <span id="activity-search-count" class="font-semibold text-slate-500"></span>
+      <button type="button" onclick="clearActivitySearch()" class="font-bold text-[#006e49] hover:text-[#005a3b]">Clear</button>
+    </div>
+  </div>
+
   <!-- Filter Pills -->
   <div id="activity-filter-tabs" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
     <button type="button" data-filter="all" onclick="setActivityFilter('all')" class="activity-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm">All</button>

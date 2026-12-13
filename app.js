@@ -118,7 +118,9 @@ function createInitialState() {
     activities: [],
     activityFilter: 'all',
     activityMonth: 'all', // 'all' or 'YYYY-MM'
+    activitySearch: '',
     activityVisibleCount: ACTIVITY_PAGE_SIZE,
+    dashboardTxSearch: '',
     bills: [],
     billFilter: 'all', // 'all' | 'unpaid' | 'overdue' | 'paid' | 'shared'
     billMonth: getMonthKey(new Date()), // 'YYYY-MM' (defaults to current month) or 'all'
@@ -140,7 +142,7 @@ function createInitialState() {
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v16';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v17';
 
 let state = createInitialState();
 let toastTimer = null;
@@ -2717,6 +2719,131 @@ function loadMoreActivity() {
   renderActivityPage();
 }
 
+function stripHtmlTags(html) {
+  return String(html || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getSearchTokens(query) {
+  return String(query || '')
+    .toLowerCase()
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function formatSearchDateText(dateVal) {
+  if (!dateVal) return '';
+  const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const longStr = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const shortStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return `${y}-${m}-${day} ${longStr} ${shortStr}`;
+}
+
+function buildTransactionSearchText(tx) {
+  if (!tx) return '';
+  const catMeta = CATEGORY_META[tx.category];
+  const amountNum = Number(tx.amount) || 0;
+  const amountPlain = amountNum.toFixed(2);
+  const amountInt = String(Math.round(amountNum));
+  const amountFmt = formatCurrency(amountNum);
+  const memberLabel = tx.member ? getMemberLabel(tx.member) : '';
+  return [
+    tx.note,
+    tx.category,
+    tx.categoryLabel,
+    catMeta?.label,
+    tx.accountName,
+    tx.toAccountName,
+    tx.member,
+    memberLabel,
+    tx.responsibility,
+    tx.type,
+    tx.frequency,
+    amountPlain,
+    amountInt,
+    `₱${amountPlain}`,
+    `₱${amountInt}`,
+    amountFmt,
+    formatSearchDateText(tx.date),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+}
+
+function matchesTransactionSearch(tx, query) {
+  const tokens = getSearchTokens(query);
+  if (tokens.length === 0) return true;
+  const haystack = buildTransactionSearchText(tx);
+  return tokens.every((tok) => haystack.includes(tok));
+}
+
+function matchesActivitySearch(item, query) {
+  const tokens = getSearchTokens(query);
+  if (tokens.length === 0) return true;
+  const linkedTx = item.txId ? state.transactions.find((t) => t.id === item.txId) : null;
+  const haystack = [
+    stripHtmlTags(item.messageHtml),
+    item.actor,
+    item.meta,
+    item.kind,
+    formatSearchDateText(item.date),
+    linkedTx ? buildTransactionSearchText(linkedTx) : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return tokens.every((tok) => haystack.includes(tok));
+}
+
+function setActivitySearch(query) {
+  state.activitySearch = String(query || '');
+  state.activityVisibleCount = ACTIVITY_PAGE_SIZE;
+  renderActivityPage();
+}
+
+function clearActivitySearch() {
+  state.activitySearch = '';
+  state.activityVisibleCount = ACTIVITY_PAGE_SIZE;
+  const input = document.getElementById('activity-search-input');
+  if (input) {
+    input.value = '';
+    input.focus();
+  }
+  renderActivityPage();
+}
+
+function setDashboardTxSearch(query) {
+  state.dashboardTxSearch = String(query || '');
+  renderDashboardRecentTransactions();
+}
+
+function clearDashboardTxSearch() {
+  state.dashboardTxSearch = '';
+  const input = document.getElementById('dashboard-tx-search-input');
+  if (input) {
+    input.value = '';
+    input.focus();
+  }
+  renderDashboardRecentTransactions();
+}
+
+function openActivityWithCurrentSearch() {
+  const q = String(state.dashboardTxSearch || '').trim();
+  if (q) {
+    state.activitySearch = q;
+    state.activityVisibleCount = ACTIVITY_PAGE_SIZE;
+  }
+  navigateTo('activity');
+}
+
 // ============================================================================
 // Bills & Expenses Payment Tracker
 // ============================================================================
@@ -3446,13 +3573,63 @@ function renderDashboardPage() {
     }
   }
 
-  // Recent Transactions
-  if (recentEl) {
-    const filtered = selectedAcc
-      ? state.transactions.filter((t) => t.accountId === selectedAcc.id || t.toAccountId === selectedAcc.id)
-      : state.transactions.filter(isTransactionVisibleToActiveUser);
+  // Recent Transactions (supports live search)
+  renderDashboardRecentTransactions(false);
 
-    if (filtered.length === 0) {
+  renderAnalyticsWidgets();
+  refreshIcons();
+}
+
+function renderDashboardRecentTransactions(shouldRefreshIcons = true) {
+  const recentEl = document.getElementById('dashboard-recent-transactions');
+  if (!recentEl) return;
+
+  const visibleAccounts = getVisibleAccounts();
+  const selectedAcc = state.selectedAccountId === 'all' ? null : getVisibleAccountById(state.selectedAccountId);
+  const searchInput = document.getElementById('dashboard-tx-search-input');
+  const clearBtn = document.getElementById('dashboard-tx-search-clear');
+  const searchMetaEl = document.getElementById('dashboard-tx-search-meta');
+  const searchCountEl = document.getElementById('dashboard-tx-search-count');
+
+  const rawQuery = String(state.dashboardTxSearch || '');
+  const trimmedQuery = rawQuery.trim();
+  const isSearching = trimmedQuery.length > 0;
+
+  if (searchInput && searchInput.value !== rawQuery) {
+    searchInput.value = rawQuery;
+  }
+  if (clearBtn) {
+    clearBtn.classList.toggle('hidden', !isSearching);
+  }
+
+  const baseFiltered = selectedAcc
+    ? state.transactions.filter((t) => t.accountId === selectedAcc.id || t.toAccountId === selectedAcc.id)
+    : state.transactions.filter(isTransactionVisibleToActiveUser);
+
+  const matched = isSearching ? baseFiltered.filter((tx) => matchesTransactionSearch(tx, trimmedQuery)) : baseFiltered;
+
+  if (searchMetaEl) {
+    searchMetaEl.classList.toggle('hidden', !isSearching);
+  }
+  if (searchCountEl && isSearching) {
+    searchCountEl.textContent = `${matched.length} match${matched.length === 1 ? '' : 'es'} for "${trimmedQuery}"`;
+  }
+
+  if (matched.length === 0) {
+    if (isSearching && baseFiltered.length > 0) {
+      recentEl.innerHTML = `
+        <div class="py-6 text-center">
+          <div class="w-11 h-11 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-2.5">
+            <i data-lucide="search-x" class="w-5 h-5 text-slate-400"></i>
+          </div>
+          <p class="text-[13px] font-bold text-slate-700">No matching transactions</p>
+          <p class="text-[11px] text-slate-400 mt-1 mb-3">No results found for "${escapeHtml(trimmedQuery)}".</p>
+          <button type="button" onclick="clearDashboardTxSearch()" class="bg-[#eef3fb] hover:bg-[#dfe8f7] text-[#1c3f60] text-[11px] font-bold px-3.5 py-1.5 rounded-xl transition-colors">
+            Clear Search
+          </button>
+        </div>
+      `;
+    } else {
       recentEl.innerHTML = `
         <div class="py-6 text-center">
           <div class="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
@@ -3469,49 +3646,63 @@ function renderDashboardPage() {
           </div>
         </div>
       `;
-    } else {
-      const top5 = filtered.slice(0, 5);
-      recentEl.innerHTML = top5
-        .map((tx, i) => {
-          const meta =
-            tx.type === 'transfer'
-              ? { icon: 'repeat', bg: '#d1ddf8', color: '#294c6f', label: 'Transfer' }
-              : CATEGORY_META[tx.category] || { icon: 'receipt', bg: '#f0f4fb', color: '#294c6f', label: tx.categoryLabel };
-          const title = tx.note || meta.label;
-          const isIncome = tx.type === 'income';
-          const isTransfer = tx.type === 'transfer';
-          const amountClass = isIncome ? 'text-[#00895c]' : isTransfer ? 'text-[#294c6f]' : 'text-slate-800';
-          const sign = isIncome ? '+' : isTransfer ? '' : '-';
-          const divider = i < top5.length - 1 ? '<div class="ml-[56px] h-[1px] w-[calc(100%-56px)] bg-slate-100 my-3"></div>' : '';
-          const editBtn = !isTransfer
-            ? `<button type="button" title="Edit transaction" onclick="openEditTransactionModal('${escapeHtml(tx.id)}')" class="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors shrink-0"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>`
-            : '';
-
-          return `
-            <div class="flex justify-between items-center gap-2">
-              <div class="flex items-center gap-3 min-w-0">
-                <div class="w-11 h-11 rounded-[16px] flex items-center justify-center shrink-0" style="background:${meta.bg}">
-                  <i data-lucide="${meta.icon}" class="w-5 h-5" style="color:${meta.color}"></i>
-                </div>
-                <div class="min-w-0">
-                  <h4 class="font-bold text-[14px] text-slate-800 truncate">${escapeHtml(title)}</h4>
-                  <p class="text-slate-500 text-[11px] mt-0.5 truncate">${formatTimestamp(tx.date)} • ${escapeHtml(tx.accountName)}</p>
-                </div>
-              </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <span class="font-bold text-[14px] ${amountClass}">${sign}${formatCurrency(tx.amount)}</span>
-                ${editBtn}
-              </div>
-            </div>
-            ${divider}
-          `;
-        })
-        .join('');
     }
+    if (shouldRefreshIcons) refreshIcons();
+    return;
   }
 
-  renderAnalyticsWidgets();
-  refreshIcons();
+  const limit = isSearching ? 20 : 5;
+  const displayItems = matched.slice(0, limit);
+  const moreMatchesHtml =
+    isSearching && matched.length > limit
+      ? `
+        <div class="pt-3 text-center">
+          <button type="button" onclick="openActivityWithCurrentSearch()" class="text-[11px] font-bold text-[#006e49] hover:text-[#005a3b] inline-flex items-center gap-1">
+            View all ${matched.length} matches in Activity <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      `
+      : '';
+
+  recentEl.innerHTML =
+    displayItems
+      .map((tx, i) => {
+        const meta =
+          tx.type === 'transfer'
+            ? { icon: 'repeat', bg: '#d1ddf8', color: '#294c6f', label: 'Transfer' }
+            : CATEGORY_META[tx.category] || { icon: 'receipt', bg: '#f0f4fb', color: '#294c6f', label: tx.categoryLabel };
+        const title = tx.note || meta.label;
+        const isIncome = tx.type === 'income';
+        const isTransfer = tx.type === 'transfer';
+        const amountClass = isIncome ? 'text-[#00895c]' : isTransfer ? 'text-[#294c6f]' : 'text-slate-800';
+        const sign = isIncome ? '+' : isTransfer ? '' : '-';
+        const divider = i < displayItems.length - 1 ? '<div class="ml-[56px] h-[1px] w-[calc(100%-56px)] bg-slate-100 my-3"></div>' : '';
+        const editBtn = !isTransfer
+          ? `<button type="button" title="Edit transaction" onclick="openEditTransactionModal('${escapeHtml(tx.id)}')" class="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-[#006e49] flex items-center justify-center transition-colors shrink-0"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>`
+          : '';
+
+        return `
+          <div class="flex justify-between items-center gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-11 h-11 rounded-[16px] flex items-center justify-center shrink-0" style="background:${meta.bg}">
+                <i data-lucide="${meta.icon}" class="w-5 h-5" style="color:${meta.color}"></i>
+              </div>
+              <div class="min-w-0">
+                <h4 class="font-bold text-[14px] text-slate-800 truncate">${escapeHtml(title)}</h4>
+                <p class="text-slate-500 text-[11px] mt-0.5 truncate">${formatTimestamp(tx.date)} • ${escapeHtml(tx.accountName)}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="font-bold text-[14px] ${amountClass}">${sign}${formatCurrency(tx.amount)}</span>
+              ${editBtn}
+            </div>
+          </div>
+          ${divider}
+        `;
+      })
+      .join('') + moreMatchesHtml;
+
+  if (shouldRefreshIcons) refreshIcons();
 }
 
 function renderGoalsPage() {
@@ -3723,8 +3914,23 @@ function formatMonthKeyLabel(key) {
 
 function renderActivityPage() {
   const monthSelect = document.getElementById('activity-month-select');
+  const searchInput = document.getElementById('activity-search-input');
+  const searchClearBtn = document.getElementById('activity-search-clear');
+  const searchMetaEl = document.getElementById('activity-search-meta');
+  const searchCountEl = document.getElementById('activity-search-count');
   const timelineEl = document.getElementById('activity-timeline');
   if (!timelineEl) return;
+
+  const rawQuery = String(state.activitySearch || '');
+  const trimmedQuery = rawQuery.trim();
+  const isSearching = trimmedQuery.length > 0;
+
+  if (searchInput && searchInput.value !== rawQuery) {
+    searchInput.value = rawQuery;
+  }
+  if (searchClearBtn) {
+    searchClearBtn.classList.toggle('hidden', !isSearching);
+  }
 
   if (monthSelect) {
     const nowYear = new Date().getFullYear();
@@ -3753,25 +3959,45 @@ function renderActivityPage() {
   const filtered = state.activities.filter((a) => {
     const matchesKind = state.activityFilter === 'all' || a.kind === state.activityFilter;
     const matchesMonth = state.activityMonth === 'all' || getMonthKey(a.date) === state.activityMonth;
-    return matchesKind && matchesMonth;
+    const matchesQuery = !isSearching || matchesActivitySearch(a, trimmedQuery);
+    return matchesKind && matchesMonth && matchesQuery;
   });
 
+  if (searchMetaEl) {
+    searchMetaEl.classList.toggle('hidden', !isSearching);
+  }
+  if (searchCountEl && isSearching) {
+    searchCountEl.textContent = `${filtered.length} match${filtered.length === 1 ? '' : 'es'} for "${trimmedQuery}"`;
+  }
+
   if (filtered.length === 0) {
-    const hasFilter = state.activityFilter !== 'all' || state.activityMonth !== 'all';
+    const hasFilter = state.activityFilter !== 'all' || state.activityMonth !== 'all' || isSearching;
+    const emptyTitle = isSearching
+      ? 'No matching transactions'
+      : state.activities.length > 0 || hasFilter
+      ? 'No matching activity'
+      : 'No activity yet';
+    const emptySubtitle = isSearching
+      ? `No results found for "${escapeHtml(trimmedQuery)}". Try a different keyword or clear filters.`
+      : hasFilter && state.activities.length > 0
+      ? 'Try selecting All Months or switching the activity filter.'
+      : 'Your transactions, transfers, account updates, and goal deposits will show up here.';
+    const emptyActionHtml = isSearching
+      ? `<button type="button" onclick="clearActivitySearch()" class="bg-[#eef3fb] hover:bg-[#dfe8f7] text-[#1c3f60] text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+          <i data-lucide="x" class="w-4 h-4"></i> Clear Search
+        </button>`
+      : `<button type="button" onclick="toggleTrackModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+          <i data-lucide="plus" class="w-4 h-4"></i> Track Transaction
+        </button>`;
+
     timelineEl.innerHTML = `
       <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
         <div class="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
-          <i data-lucide="history" class="w-6 h-6 text-slate-400"></i>
+          <i data-lucide="${isSearching ? 'search-x' : 'history'}" class="w-6 h-6 text-slate-400"></i>
         </div>
-        <h3 class="font-bold text-[15px] text-slate-800">${state.activities.length > 0 || hasFilter ? 'No matching activity' : 'No activity yet'}</h3>
-        <p class="text-[12px] text-slate-500 mt-1 mb-4">${
-          hasFilter && state.activities.length > 0
-            ? 'Try selecting All Months or switching the activity filter.'
-            : 'Your transactions, transfers, account updates, and goal deposits will show up here.'
-        }</p>
-        <button type="button" onclick="toggleTrackModal()" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
-          <i data-lucide="plus" class="w-4 h-4"></i> Track Transaction
-        </button>
+        <h3 class="font-bold text-[15px] text-slate-800">${emptyTitle}</h3>
+        <p class="text-[12px] text-slate-500 mt-1 mb-4">${emptySubtitle}</p>
+        ${emptyActionHtml}
       </div>
     `;
     refreshIcons();

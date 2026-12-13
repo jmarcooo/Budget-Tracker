@@ -99,11 +99,37 @@
 
   <!-- Recent Activity Teaser -->
   <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
-    <div class="flex justify-between items-center mb-4">
+    <div class="flex justify-between items-center mb-3">
       <h3 class="font-bold text-[17px] text-slate-800">Recent Transactions</h3>
-      <button type="button" class="text-[#006e49] font-bold text-[12px] flex items-center" onclick="navigateTo('activity')">
+      <button type="button" class="text-[#006e49] font-bold text-[12px] flex items-center" onclick="openActivityWithCurrentSearch()">
         See All <i data-lucide="chevron-right" class="w-4 h-4"></i>
       </button>
+    </div>
+    <div class="relative mb-3.5">
+      <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+      <input
+        id="dashboard-tx-search-input"
+        type="text"
+        enterkeyhint="search"
+        autocomplete="off"
+        oninput="setDashboardTxSearch(this.value)"
+        placeholder="Search transactions..."
+        aria-label="Search transactions"
+        class="w-full bg-slate-50 border border-slate-200/90 rounded-xl pl-9 pr-8 py-2 text-[12px] font-medium text-slate-700 outline-none focus:bg-white focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400 transition-colors"
+      />
+      <button
+        id="dashboard-tx-search-clear"
+        type="button"
+        onclick="clearDashboardTxSearch()"
+        aria-label="Clear transaction search"
+        class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center transition-colors"
+      >
+        <i data-lucide="x" class="w-3 h-3"></i>
+      </button>
+    </div>
+    <div id="dashboard-tx-search-meta" class="hidden flex items-center justify-between text-[11px] mb-3 px-0.5">
+      <span id="dashboard-tx-search-count" class="font-semibold text-slate-500"></span>
+      <button type="button" onclick="clearDashboardTxSearch()" class="font-bold text-[#006e49] hover:text-[#005a3b]">Clear</button>
     </div>
     <div id="dashboard-recent-transactions" class="space-y-3">
       <div class="py-6 text-center">
