@@ -142,7 +142,7 @@ function createInitialState() {
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v17';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v18';
 
 let state = createInitialState();
 let toastTimer = null;
@@ -936,6 +936,12 @@ function getCreditCardAccounts() {
   return getVisibleAccounts().filter(isCreditCardAccount);
 }
 
+function getActiveUserCreditCards() {
+  const cards = getCreditCardAccounts();
+  if (!state.activeUser) return cards;
+  return cards.filter((acc) => acc.owner === state.activeUser || acc.owner === 'joint');
+}
+
 function getAccountById(id) {
   return state.accounts.find((a) => a.id === id) || null;
 }
@@ -956,6 +962,7 @@ function getTotalCreditCardDue() {
 function buildCreditCardSummaryHtml(cards) {
   if (!Array.isArray(cards) || cards.length === 0) return '';
 
+  const activeLabel = state.activeUser ? `${getMemberLabel(state.activeUser)}'s` : '';
   const totalRemaining = cards.reduce((sum, c) => sum + (Number(c.balance) || 0), 0);
   const totalLimit = cards.reduce((sum, c) => sum + getCreditCardLimit(c), 0);
   const totalDue = cards.reduce((sum, c) => sum + getCreditCardDue(c), 0);
@@ -999,7 +1006,7 @@ function buildCreditCardSummaryHtml(cards) {
         </div>
         <div class="min-w-0">
           <p class="text-[10px] font-bold uppercase tracking-wider text-[#294c6f] truncate">
-            Credit Card Remaining
+            ${escapeHtml(activeLabel ? `${activeLabel} Credit Card Remaining` : 'Credit Card Remaining')}
           </p>
           <p class="text-[10px] text-slate-400 font-medium">${cards.length} card${cards.length === 1 ? '' : 's'} combined • Separate from actual money</p>
         </div>
@@ -3432,7 +3439,7 @@ function renderDashboardPage() {
 
   const visibleAccounts = getVisibleAccounts();
   const cashAccounts = getCashAccounts();
-  const creditCards = getCreditCardAccounts();
+  const activeUserCards = getActiveUserCreditCards();
   const cashAccountIds = new Set(cashAccounts.map((a) => a.id));
   const selectedAcc = state.selectedAccountId === 'all' ? null : getVisibleAccountById(state.selectedAccountId);
   const selectedIsCredit = isCreditCardAccount(selectedAcc);
@@ -3510,9 +3517,9 @@ function renderDashboardPage() {
   }
 
   if (ccSummaryEl) {
-    const showCcSummary = !selectedIsCredit && creditCards.length > 0;
+    const showCcSummary = !selectedIsCredit && activeUserCards.length > 0;
     ccSummaryEl.classList.toggle('hidden', !showCcSummary);
-    ccSummaryEl.innerHTML = showCcSummary ? buildCreditCardSummaryHtml(creditCards) : '';
+    ccSummaryEl.innerHTML = showCcSummary ? buildCreditCardSummaryHtml(activeUserCards) : '';
   }
 
   // Settlement widget
@@ -4638,7 +4645,7 @@ function renderAccountsPage() {
 
   const visibleAccounts = getVisibleAccounts();
   const cashAccounts = getCashAccounts();
-  const creditCards = getCreditCardAccounts();
+  const activeUserCards = getActiveUserCreditCards();
 
   const totalBalance = getTotalBalance();
   const jointTotal = cashAccounts.filter((a) => a.owner === 'joint').reduce((s, a) => s + a.balance, 0);
@@ -4654,9 +4661,9 @@ function renderAccountsPage() {
   if (chaiTotalEl) chaiTotalEl.textContent = formatCompactCurrency(chaiTotal);
 
   if (ccSummaryEl) {
-    const showCcSummary = creditCards.length > 0;
+    const showCcSummary = activeUserCards.length > 0;
     ccSummaryEl.classList.toggle('hidden', !showCcSummary);
-    ccSummaryEl.innerHTML = showCcSummary ? buildCreditCardSummaryHtml(creditCards) : '';
+    ccSummaryEl.innerHTML = showCcSummary ? buildCreditCardSummaryHtml(activeUserCards) : '';
   }
 
   if (state.accountFilter === 'personal') {
