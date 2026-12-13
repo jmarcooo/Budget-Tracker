@@ -140,7 +140,7 @@ function createInitialState() {
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v14';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v15';
 
 let state = createInitialState();
 let toastTimer = null;
@@ -889,7 +889,7 @@ function isAccountVisibleToActiveUser(acc) {
 }
 
 function isCreditCardAccount(acc) {
-  return Boolean(acc && acc.type === 'credit');
+  return Boolean(acc && String(acc.type || '').toLowerCase() === 'credit');
 }
 
 function getCreditCardLimit(acc) {
@@ -934,6 +934,12 @@ function getCreditCardAccounts() {
   return getVisibleAccounts().filter(isCreditCardAccount);
 }
 
+function getActiveUserCreditCards() {
+  const cards = getCreditCardAccounts();
+  if (!state.activeUser) return cards;
+  return cards.filter((acc) => acc.owner === state.activeUser || acc.owner === 'joint');
+}
+
 function getAccountById(id) {
   return state.accounts.find((a) => a.id === id) || null;
 }
@@ -943,12 +949,89 @@ function getVisibleAccountById(id) {
 }
 
 function getTotalBalance() {
-  // Credit card remaining credit is displayed on cards/bills but excluded from total cash balance
+  // Strictly actual money balance (cash/savings/e-wallet); never adds credit card balance
   return getCashAccounts().reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
 }
 
 function getTotalCreditCardDue() {
   return getCreditCardAccounts().reduce((sum, acc) => sum + getCreditCardDue(acc), 0);
+}
+
+function buildActiveUserCreditCardSummaryHtml(cards) {
+  if (!Array.isArray(cards) || cards.length === 0) return '';
+
+  const activeLabel = state.activeUser ? `${getMemberLabel(state.activeUser)}'s` : '';
+  const totalRemaining = cards.reduce((sum, c) => sum + (Number(c.balance) || 0), 0);
+  const totalLimit = cards.reduce((sum, c) => sum + getCreditCardLimit(c), 0);
+  const totalDue = cards.reduce((sum, c) => sum + getCreditCardDue(c), 0);
+  const usedPct = totalLimit > 0 ? Math.min(100, Math.round((totalDue / totalLimit) * 100)) : 0;
+
+  const cardsRowsHtml = cards
+    .map((c) => {
+      const due = getCreditCardDue(c);
+      const ownerTag = c.owner === 'joint' ? 'Joint' : c.owner === 'marco' ? 'Marco' : 'Chai';
+      return `
+        <div class="flex items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0">
+          <button type="button" onclick="viewAccountOnDashboard('${escapeHtml(c.id)}')" class="text-left min-w-0 flex items-center gap-2 group">
+            <span class="w-1.5 h-1.5 rounded-full ${due > 0 ? 'bg-amber-500' : 'bg-[#00895c]'} shrink-0"></span>
+            <div class="min-w-0">
+              <p class="text-[12px] font-bold text-slate-700 group-hover:text-[#1c3f60] truncate">${escapeHtml(c.name)}</p>
+              <p class="text-[9.5px] font-semibold text-slate-400 leading-tight">${ownerTag}</p>
+            </div>
+          </button>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="text-right">
+              <p class="text-[12px] font-bold ${c.balance < 0 ? 'text-[#c93b32]' : 'text-[#1c3f60]'} leading-tight">${formatCurrency(c.balance)}</p>
+              <p class="text-[9.5px] font-semibold ${due > 0 ? 'text-[#c93b32]' : 'text-[#00895c]'} leading-tight">${due > 0 ? `${formatCurrency(due, false)} due` : 'Paid off'}</p>
+            </div>
+            ${
+              due > 0
+                ? `<button type="button" onclick="openPayCreditCardModal('${escapeHtml(c.id)}')" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[10px] font-bold px-2.5 py-1 rounded-lg transition-colors">Pay</button>`
+                : ''
+            }
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="flex items-center justify-between gap-2 mb-2.5">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-[#eef3fb] flex items-center justify-center shrink-0">
+          <i data-lucide="credit-card" class="w-4 h-4 text-[#1c3f60]"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-[#294c6f] truncate">
+            ${escapeHtml(activeLabel ? `${activeLabel} Credit Remaining` : 'Credit Card Remaining')}
+          </p>
+          <p class="text-[10px] text-slate-400 font-medium">${cards.length} card${cards.length === 1 ? '' : 's'} • Separate from actual money</p>
+        </div>
+      </div>
+      <button type="button" onclick="navigateTo('bills')" class="bg-[#eef3fb] hover:bg-[#dfe8f7] text-[#1c3f60] text-[10.5px] font-bold px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 transition-colors shrink-0">
+        Bills <i data-lucide="arrow-right" class="w-3 h-3"></i>
+      </button>
+    </div>
+
+    <div class="flex items-end justify-between gap-3">
+      <div class="min-w-0">
+        <p class="text-[22px] font-bold leading-tight ${totalRemaining < 0 ? 'text-[#c93b32]' : 'text-[#1c3f60]'} truncate">${formatCurrency(totalRemaining)}</p>
+        <p class="text-[11px] text-slate-500 font-medium mt-0.5">of ${formatCurrency(totalLimit, false)} total limit</p>
+      </div>
+      <div class="text-right shrink-0">
+        <p class="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Bill to Pay</p>
+        <p class="text-[14px] font-bold ${totalDue > 0 ? 'text-[#c93b32]' : 'text-[#00895c]'}">${totalDue > 0 ? formatCurrency(totalDue) : 'Paid off'}</p>
+      </div>
+    </div>
+
+    <div class="w-full bg-slate-100 rounded-full h-1.5 mt-3 overflow-hidden">
+      <div class="h-full rounded-full transition-all duration-300 ${usedPct >= 80 ? 'bg-[#c93b32]' : usedPct > 0 ? 'bg-amber-500' : 'bg-[#00895c]'}" style="width: ${usedPct}%"></div>
+    </div>
+
+    <div class="mt-3 pt-2.5 border-t border-slate-100 divide-y divide-slate-100">
+      ${cardsRowsHtml}
+    </div>
+  `;
 }
 
 function formatAccountOptionLabel(acc) {
@@ -1536,7 +1619,7 @@ function renderSavingsDrawer() {
             <i data-lucide="layers" class="w-5 h-5 text-[#3edfa4]"></i>
           </div>
           <div class="min-w-0">
-            <h4 class="font-bold text-[14px] text-slate-800">All Accounts</h4>
+            <h4 class="font-bold text-[14px] text-slate-800">Actual Money</h4>
             <p class="text-[11px] text-slate-500 truncate">${summarySub}</p>
           </div>
         </div>
@@ -3214,8 +3297,7 @@ function renderDashboardPage() {
   const balanceEl = document.getElementById('dashboard-account-balance');
   const badgeEl = document.getElementById('dashboard-account-badge');
   const deltaEl = document.getElementById('dashboard-monthly-delta');
-  const ccBannerEl = document.getElementById('dashboard-cc-bill-banner');
-  const ccBannerTextEl = document.getElementById('dashboard-cc-bill-text');
+  const ccSummaryEl = document.getElementById('dashboard-credit-card-summary');
   const settlementCard = document.getElementById('dashboard-settlement-card');
   const recentEl = document.getElementById('dashboard-recent-transactions');
 
@@ -3223,7 +3305,7 @@ function renderDashboardPage() {
 
   const visibleAccounts = getVisibleAccounts();
   const cashAccounts = getCashAccounts();
-  const creditCards = getCreditCardAccounts();
+  const activeUserCards = getActiveUserCreditCards();
   const cashAccountIds = new Set(cashAccounts.map((a) => a.id));
   const selectedAcc = state.selectedAccountId === 'all' ? null : getVisibleAccountById(state.selectedAccountId);
   const selectedIsCredit = isCreditCardAccount(selectedAcc);
@@ -3257,7 +3339,7 @@ function renderDashboardPage() {
         if (tx.accountId === selectedAcc.id) monthlyNet -= tx.amount;
         if (tx.toAccountId === selectedAcc.id) monthlyNet += tx.amount;
       } else {
-        // Paying a credit card from a cash account reduces total cash balance
+        // Paying a credit card from a cash account reduces actual money balance
         const fromIsCash = tx.accountId && cashAccountIds.has(tx.accountId);
         const toIsCredit = tx.toAccountId && isCreditCardAccount(getAccountById(tx.toAccountId));
         if (fromIsCash && toIsCredit) monthlyNet -= tx.amount;
@@ -3270,14 +3352,10 @@ function renderDashboardPage() {
     balanceEl.textContent = formatCurrency(selectedAcc.balance);
     if (badgeEl) badgeEl.textContent = ACCOUNT_TYPE_LABELS[selectedAcc.type] || selectedAcc.type;
   } else {
-    titleEl.textContent = 'Total Balance';
+    titleEl.textContent = 'Actual Money Balance';
     balanceEl.textContent = formatCurrency(getTotalBalance());
     if (badgeEl) {
-      if (creditCards.length > 0) {
-        badgeEl.textContent = `${cashAccounts.length} cash • ${creditCards.length} card${creditCards.length === 1 ? '' : 's'}`;
-      } else {
-        badgeEl.textContent = `${cashAccounts.length} account${cashAccounts.length === 1 ? '' : 's'}`;
-      }
+      badgeEl.textContent = `${cashAccounts.length} cash`;
     }
   }
 
@@ -3304,13 +3382,10 @@ function renderDashboardPage() {
     }
   }
 
-  if (ccBannerEl && ccBannerTextEl) {
-    const totalCcDue = getTotalCreditCardDue();
-    const showBanner = !selectedIsCredit && totalCcDue > 0;
-    ccBannerEl.classList.toggle('hidden', !showBanner);
-    if (showBanner) {
-      ccBannerTextEl.textContent = `Credit Card Bill Due: ${formatCurrency(totalCcDue)}`;
-    }
+  if (ccSummaryEl) {
+    const showCcSummary = !selectedIsCredit && activeUserCards.length > 0;
+    ccSummaryEl.classList.toggle('hidden', !showCcSummary);
+    ccSummaryEl.innerHTML = showCcSummary ? buildActiveUserCreditCardSummaryHtml(activeUserCards) : '';
   }
 
   // Settlement widget
@@ -4330,39 +4405,32 @@ function renderAccountsPage() {
   const jointTotalEl = document.getElementById('accounts-joint-total');
   const marcoTotalEl = document.getElementById('accounts-marco-total');
   const chaiTotalEl = document.getElementById('accounts-chai-total');
-  const ccBannerEl = document.getElementById('accounts-cc-due-banner');
-  const ccBannerTextEl = document.getElementById('accounts-cc-due-text');
+  const ccSummaryEl = document.getElementById('accounts-credit-card-summary');
   const listEl = document.getElementById('accounts-page-list');
 
   if (!listEl) return;
 
   const visibleAccounts = getVisibleAccounts();
   const cashAccounts = getCashAccounts();
-  const creditCards = getCreditCardAccounts();
+  const activeUserCards = getActiveUserCreditCards();
 
   const totalBalance = getTotalBalance();
   const jointTotal = cashAccounts.filter((a) => a.owner === 'joint').reduce((s, a) => s + a.balance, 0);
   const marcoTotal = cashAccounts.filter((a) => a.owner === 'marco').reduce((s, a) => s + a.balance, 0);
   const chaiTotal = cashAccounts.filter((a) => a.owner === 'chai').reduce((s, a) => s + a.balance, 0);
-  const totalCcDue = getTotalCreditCardDue();
 
   if (totalBalEl) totalBalEl.textContent = formatCurrency(totalBalance);
   if (totalCountEl) {
-    totalCountEl.textContent =
-      creditCards.length > 0
-        ? `${cashAccounts.length} cash • ${creditCards.length} credit card${creditCards.length === 1 ? '' : 's'} (excluded)`
-        : `${visibleAccounts.length} account${visibleAccounts.length === 1 ? '' : 's'} shared across household`;
+    totalCountEl.textContent = `${cashAccounts.length} cash account${cashAccounts.length === 1 ? '' : 's'} • Credit cards excluded`;
   }
   if (jointTotalEl) jointTotalEl.textContent = formatCompactCurrency(jointTotal);
   if (marcoTotalEl) marcoTotalEl.textContent = formatCompactCurrency(marcoTotal);
   if (chaiTotalEl) chaiTotalEl.textContent = formatCompactCurrency(chaiTotal);
 
-  if (ccBannerEl && ccBannerTextEl) {
-    const showCcDue = totalCcDue > 0;
-    ccBannerEl.classList.toggle('hidden', !showCcDue);
-    if (showCcDue) {
-      ccBannerTextEl.textContent = `Credit Card Bills Due: ${formatCurrency(totalCcDue)}`;
-    }
+  if (ccSummaryEl) {
+    const showCcSummary = activeUserCards.length > 0;
+    ccSummaryEl.classList.toggle('hidden', !showCcSummary);
+    ccSummaryEl.innerHTML = showCcSummary ? buildActiveUserCreditCardSummaryHtml(activeUserCards) : '';
   }
 
   if (state.accountFilter === 'personal') {
