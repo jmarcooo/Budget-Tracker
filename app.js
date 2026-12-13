@@ -140,7 +140,7 @@ function createInitialState() {
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v15';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v16';
 
 let state = createInitialState();
 let toastTimer = null;
@@ -934,12 +934,6 @@ function getCreditCardAccounts() {
   return getVisibleAccounts().filter(isCreditCardAccount);
 }
 
-function getActiveUserCreditCards() {
-  const cards = getCreditCardAccounts();
-  if (!state.activeUser) return cards;
-  return cards.filter((acc) => acc.owner === state.activeUser || acc.owner === 'joint');
-}
-
 function getAccountById(id) {
   return state.accounts.find((a) => a.id === id) || null;
 }
@@ -957,10 +951,9 @@ function getTotalCreditCardDue() {
   return getCreditCardAccounts().reduce((sum, acc) => sum + getCreditCardDue(acc), 0);
 }
 
-function buildActiveUserCreditCardSummaryHtml(cards) {
+function buildCreditCardSummaryHtml(cards) {
   if (!Array.isArray(cards) || cards.length === 0) return '';
 
-  const activeLabel = state.activeUser ? `${getMemberLabel(state.activeUser)}'s` : '';
   const totalRemaining = cards.reduce((sum, c) => sum + (Number(c.balance) || 0), 0);
   const totalLimit = cards.reduce((sum, c) => sum + getCreditCardLimit(c), 0);
   const totalDue = cards.reduce((sum, c) => sum + getCreditCardDue(c), 0);
@@ -968,15 +961,16 @@ function buildActiveUserCreditCardSummaryHtml(cards) {
 
   const cardsRowsHtml = cards
     .map((c) => {
+      const limit = getCreditCardLimit(c);
       const due = getCreditCardDue(c);
       const ownerTag = c.owner === 'joint' ? 'Joint' : c.owner === 'marco' ? 'Marco' : 'Chai';
       return `
-        <div class="flex items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0">
+        <div class="flex items-center justify-between gap-2 py-2 first:pt-1 last:pb-0">
           <button type="button" onclick="viewAccountOnDashboard('${escapeHtml(c.id)}')" class="text-left min-w-0 flex items-center gap-2 group">
             <span class="w-1.5 h-1.5 rounded-full ${due > 0 ? 'bg-amber-500' : 'bg-[#00895c]'} shrink-0"></span>
             <div class="min-w-0">
               <p class="text-[12px] font-bold text-slate-700 group-hover:text-[#1c3f60] truncate">${escapeHtml(c.name)}</p>
-              <p class="text-[9.5px] font-semibold text-slate-400 leading-tight">${ownerTag}</p>
+              <p class="text-[9.5px] font-semibold text-slate-400 leading-tight">${ownerTag} • ${formatCurrency(limit, false)} limit</p>
             </div>
           </button>
           <div class="flex items-center gap-2 shrink-0">
@@ -1003,9 +997,9 @@ function buildActiveUserCreditCardSummaryHtml(cards) {
         </div>
         <div class="min-w-0">
           <p class="text-[10px] font-bold uppercase tracking-wider text-[#294c6f] truncate">
-            ${escapeHtml(activeLabel ? `${activeLabel} Credit Remaining` : 'Credit Card Remaining')}
+            Credit Card Remaining
           </p>
-          <p class="text-[10px] text-slate-400 font-medium">${cards.length} card${cards.length === 1 ? '' : 's'} • Separate from actual money</p>
+          <p class="text-[10px] text-slate-400 font-medium">${cards.length} card${cards.length === 1 ? '' : 's'} combined • Separate from actual money</p>
         </div>
       </div>
       <button type="button" onclick="navigateTo('bills')" class="bg-[#eef3fb] hover:bg-[#dfe8f7] text-[#1c3f60] text-[10.5px] font-bold px-2.5 py-1.5 rounded-xl inline-flex items-center gap-1 transition-colors shrink-0">
@@ -1028,8 +1022,14 @@ function buildActiveUserCreditCardSummaryHtml(cards) {
       <div class="h-full rounded-full transition-all duration-300 ${usedPct >= 80 ? 'bg-[#c93b32]' : usedPct > 0 ? 'bg-amber-500' : 'bg-[#00895c]'}" style="width: ${usedPct}%"></div>
     </div>
 
-    <div class="mt-3 pt-2.5 border-t border-slate-100 divide-y divide-slate-100">
-      ${cardsRowsHtml}
+    <div class="mt-3 pt-2.5 border-t border-slate-100">
+      <div class="flex items-center justify-between text-[9.5px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+        <span>Card Breakdown</span>
+        <span>Remaining</span>
+      </div>
+      <div class="divide-y divide-slate-100">
+        ${cardsRowsHtml}
+      </div>
     </div>
   `;
 }
@@ -3305,7 +3305,7 @@ function renderDashboardPage() {
 
   const visibleAccounts = getVisibleAccounts();
   const cashAccounts = getCashAccounts();
-  const activeUserCards = getActiveUserCreditCards();
+  const creditCards = getCreditCardAccounts();
   const cashAccountIds = new Set(cashAccounts.map((a) => a.id));
   const selectedAcc = state.selectedAccountId === 'all' ? null : getVisibleAccountById(state.selectedAccountId);
   const selectedIsCredit = isCreditCardAccount(selectedAcc);
@@ -3383,9 +3383,9 @@ function renderDashboardPage() {
   }
 
   if (ccSummaryEl) {
-    const showCcSummary = !selectedIsCredit && activeUserCards.length > 0;
+    const showCcSummary = !selectedIsCredit && creditCards.length > 0;
     ccSummaryEl.classList.toggle('hidden', !showCcSummary);
-    ccSummaryEl.innerHTML = showCcSummary ? buildActiveUserCreditCardSummaryHtml(activeUserCards) : '';
+    ccSummaryEl.innerHTML = showCcSummary ? buildCreditCardSummaryHtml(creditCards) : '';
   }
 
   // Settlement widget
@@ -4412,7 +4412,7 @@ function renderAccountsPage() {
 
   const visibleAccounts = getVisibleAccounts();
   const cashAccounts = getCashAccounts();
-  const activeUserCards = getActiveUserCreditCards();
+  const creditCards = getCreditCardAccounts();
 
   const totalBalance = getTotalBalance();
   const jointTotal = cashAccounts.filter((a) => a.owner === 'joint').reduce((s, a) => s + a.balance, 0);
@@ -4428,9 +4428,9 @@ function renderAccountsPage() {
   if (chaiTotalEl) chaiTotalEl.textContent = formatCompactCurrency(chaiTotal);
 
   if (ccSummaryEl) {
-    const showCcSummary = activeUserCards.length > 0;
+    const showCcSummary = creditCards.length > 0;
     ccSummaryEl.classList.toggle('hidden', !showCcSummary);
-    ccSummaryEl.innerHTML = showCcSummary ? buildActiveUserCreditCardSummaryHtml(activeUserCards) : '';
+    ccSummaryEl.innerHTML = showCcSummary ? buildCreditCardSummaryHtml(creditCards) : '';
   }
 
   if (state.accountFilter === 'personal') {
