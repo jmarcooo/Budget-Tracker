@@ -931,6 +931,16 @@
             </div>
           </button>
 
+          <button type="button" onclick="toggleMoreDrawer(); navigateTo('notes');" class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-left transition-colors">
+            <div class="w-10 h-10 bg-[#fef3c7] rounded-xl flex items-center justify-center shrink-0">
+              <i data-lucide="notebook-pen" class="w-5 h-5 text-[#b45309]"></i>
+            </div>
+            <div>
+              <p class="text-[13px] font-bold text-slate-800">Shared Notepad</p>
+              <p class="text-[11px] text-slate-500">Notes &amp; tappable grocery or budget checklists</p>
+            </div>
+          </button>
+
           <button type="button" onclick="toggleMoreDrawer(); toggleAddAccountModal();" class="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-left transition-colors">
             <div class="w-10 h-10 bg-[#e0faee] rounded-xl flex items-center justify-center shrink-0">
               <i data-lucide="landmark" class="w-5 h-5 text-[#006e49]"></i>
@@ -1676,6 +1686,130 @@
             <button type="button" onclick="calcPress('0')" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:scale-95 border border-slate-200/80 text-slate-800 text-[17px] font-bold transition-all">0</button>
             <button type="button" onclick="calcPress('.')" aria-label="Decimal point" class="h-12 rounded-2xl bg-slate-50 hover:bg-slate-100 active:scale-95 border border-slate-200/80 text-slate-800 text-[19px] font-bold transition-all">.</button>
             <button type="button" onclick="calcEvaluate()" aria-label="Equals" class="h-12 rounded-2xl bg-[#006e49] hover:bg-[#005a3b] active:scale-95 text-white text-[19px] font-bold shadow-sm transition-all">=</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===================== ADD / EDIT NOTE MODAL ===================== -->
+      <div id="note-modal-backdrop" class="absolute inset-0 bg-slate-900/40 z-[80] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeNoteModal()"></div>
+
+      <div id="note-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[90] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[88%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="flex justify-between items-center px-6 py-2 shrink-0">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 bg-[#fef3c7] rounded-xl flex items-center justify-center text-[#b45309]">
+              <i data-lucide="notebook-pen" class="w-4 h-4"></i>
+            </div>
+            <h2 id="note-modal-title" class="text-[15px] font-bold text-slate-800">New Note</h2>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="note-pin-toggle" onclick="toggleNoteModalPin()" title="Pin note to top" aria-label="Pin note to top" class="h-7 px-2.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-bold inline-flex items-center gap-1 transition-colors">
+              <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+              <span id="note-pin-label">Pin</span>
+            </button>
+            <button type="button" class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-500" onclick="closeNoteModal()" aria-label="Close note modal">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <form onsubmit="event.preventDefault(); handleSaveNote();" class="px-6 pt-2 pb-7 pb-safe space-y-3.5 overflow-y-auto">
+          <div id="note-form-error" class="hidden bg-[#fbe7e6] text-[#c93b32] text-[11px] font-semibold px-3 py-2 rounded-xl"></div>
+
+          <!-- Type Switcher: Note vs Checklist -->
+          <div class="bg-slate-100 p-1 rounded-xl flex items-center gap-1">
+            <button type="button" id="note-mode-note" onclick="setNoteModalMode('note')" class="flex-1 py-2 text-[11.5px] font-bold rounded-lg bg-white text-[#006e49] shadow-sm inline-flex items-center justify-center gap-1.5 transition-all">
+              <i data-lucide="file-text" class="w-3.5 h-3.5"></i> Note
+            </button>
+            <button type="button" id="note-mode-checklist" onclick="setNoteModalMode('checklist')" class="flex-1 py-2 text-[11.5px] font-semibold rounded-lg text-slate-500 inline-flex items-center justify-center gap-1.5 transition-all">
+              <i data-lucide="list-checks" class="w-3.5 h-3.5"></i> Checklist
+            </button>
+          </div>
+
+          <!-- Title -->
+          <div class="space-y-1">
+            <label for="note-title-input" class="text-[11px] font-semibold text-slate-600">Title</label>
+            <input id="note-title-input" type="text" maxlength="100" placeholder="e.g. Weekend Grocery List, Travel Plan..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-[13px] font-semibold text-slate-800 outline-none focus:bg-white focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400" />
+          </div>
+
+          <!-- Regular Note Body -->
+          <div id="note-body-wrap" class="space-y-1">
+            <label for="note-body-input" class="text-[11px] font-semibold text-slate-600">Note</label>
+            <textarea id="note-body-input" rows="6" placeholder="Write your note, reminders, or budget thoughts..." class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium text-slate-700 leading-relaxed outline-none focus:bg-white focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400 resize-none"></textarea>
+          </div>
+
+          <!-- Checklist Editor -->
+          <div id="note-checklist-wrap" class="hidden space-y-2.5">
+            <div class="flex items-center justify-between">
+              <label for="note-checklist-new-input" class="text-[11px] font-semibold text-slate-600">Checklist Items</label>
+              <span id="note-checklist-count" class="text-[10.5px] font-bold text-slate-400">0 items</span>
+            </div>
+
+            <div id="note-checklist-items" class="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+              <!-- Dynamically rendered checklist editor items -->
+            </div>
+
+            <div class="flex items-center gap-2">
+              <input
+                id="note-checklist-new-input"
+                type="text"
+                maxlength="160"
+                placeholder="Add an item (e.g. Eggs, Milk, Rice)..."
+                onkeydown="if (event.key === 'Enter') { event.preventDefault(); addNoteChecklistItem(); }"
+                class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-[12px] font-medium text-slate-700 outline-none focus:bg-white focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400"
+              />
+              <button type="button" id="note-checklist-add-btn" onclick="addNoteChecklistItem()" class="bg-[#e0faee] hover:bg-[#ccf5e2] text-[#006e49] px-3 py-2 rounded-xl text-[11.5px] font-bold inline-flex items-center gap-1 transition-colors shrink-0">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add
+              </button>
+            </div>
+          </div>
+
+          <!-- Color Tag -->
+          <div class="space-y-1.5">
+            <p class="text-[11px] font-semibold text-slate-600">Card Color</p>
+            <div id="note-color-picker" class="flex items-center gap-2.5">
+              <button type="button" data-note-color="white" onclick="setNoteModalColor('white')" aria-label="Default white" class="note-color-swatch w-7 h-7 rounded-full bg-white border-2 border-[#006e49] ring-2 ring-[#006e49]/25 transition-all"></button>
+              <button type="button" data-note-color="emerald" onclick="setNoteModalColor('emerald')" aria-label="Mint green" class="note-color-swatch w-7 h-7 rounded-full bg-[#e0faee] border-2 border-emerald-200 transition-all"></button>
+              <button type="button" data-note-color="amber" onclick="setNoteModalColor('amber')" aria-label="Warm amber" class="note-color-swatch w-7 h-7 rounded-full bg-[#fef3c7] border-2 border-amber-200 transition-all"></button>
+              <button type="button" data-note-color="sky" onclick="setNoteModalColor('sky')" aria-label="Sky blue" class="note-color-swatch w-7 h-7 rounded-full bg-[#e0f2fe] border-2 border-sky-200 transition-all"></button>
+              <button type="button" data-note-color="violet" onclick="setNoteModalColor('violet')" aria-label="Soft violet" class="note-color-swatch w-7 h-7 rounded-full bg-[#ede9fe] border-2 border-violet-200 transition-all"></button>
+              <button type="button" data-note-color="rose" onclick="setNoteModalColor('rose')" aria-label="Soft rose" class="note-color-swatch w-7 h-7 rounded-full bg-[#ffe4e6] border-2 border-rose-200 transition-all"></button>
+            </div>
+          </div>
+
+          <button type="submit" id="note-submit-btn" class="w-full bg-[#006e49] hover:bg-[#005a3b] text-white font-bold py-3.5 text-[13px] rounded-xl shadow-md transition-colors">
+            Save Note
+          </button>
+        </form>
+      </div>
+
+      <!-- ===================== DELETE NOTE CONFIRMATION MODAL ===================== -->
+      <div id="confirm-delete-note-backdrop" class="absolute inset-0 bg-slate-900/45 z-[95] backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" onclick="closeDeleteNoteConfirmModal()"></div>
+
+      <div id="confirm-delete-note-modal" class="absolute bottom-0 left-0 right-0 bg-white rounded-t-[32px] z-[100] transform translate-y-full transition-transform duration-300 ease-out flex flex-col max-h-[60%]">
+        <div class="w-12 h-1.5 bg-slate-200 rounded-full mx-auto mt-4 mb-2 shrink-0"></div>
+
+        <div class="px-6 pt-2 pb-7 pb-safe space-y-4">
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-2xl bg-[#fbe7e6] text-[#c93b32] flex items-center justify-center shrink-0">
+              <i data-lucide="trash-2" class="w-5 h-5"></i>
+            </div>
+            <div class="min-w-0">
+              <h3 class="text-[15px] font-bold text-slate-800">Delete Note?</h3>
+              <p class="text-[12px] text-slate-500 mt-0.5 leading-relaxed">
+                This will remove <span id="confirm-delete-note-title" class="font-bold text-slate-700">this note</span> for both Marco and Chai.
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2.5 pt-1">
+            <button type="button" onclick="closeDeleteNoteConfirmModal()" class="flex-1 bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-bold py-3 text-[12.5px] rounded-xl transition-colors">
+              Cancel
+            </button>
+            <button type="button" id="confirm-delete-note-btn" onclick="confirmDeleteNote()" class="flex-1 bg-[#c93b32] hover:bg-[#b23028] text-white font-bold py-3 text-[12.5px] rounded-xl shadow-sm transition-colors">
+              Delete Note
+            </button>
           </div>
         </div>
       </div>

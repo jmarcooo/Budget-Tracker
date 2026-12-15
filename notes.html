@@ -1,0 +1,81 @@
+<div class="px-4 py-4 space-y-4 mx-auto w-full pb-24 scrollbar-hide">
+
+  <!-- Top Back & Actions Row -->
+  <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+    <button type="button" onclick="navigateTo('dashboard')" class="inline-flex items-center gap-1.5 text-[12px] font-bold text-slate-600 hover:text-[#006e49] transition-colors">
+      <i data-lucide="arrow-left" class="w-4 h-4"></i> Dashboard
+    </button>
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="openNoteModal(null, 'checklist')" class="bg-[#e0faee] hover:bg-[#ccf5e2] text-[#006e49] px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition-colors">
+        <i data-lucide="list-checks" class="w-3.5 h-3.5"></i> Checklist
+      </button>
+      <button type="button" onclick="openNoteModal(null, 'note')" class="bg-[#00895c] hover:bg-[#007a52] text-white px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 shadow-sm transition-colors">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i> New Note
+      </button>
+    </div>
+  </div>
+
+  <!-- Notepad Hero Card -->
+  <div class="bg-[#1e2e38] rounded-2xl p-4 text-white shadow-md">
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-2xl bg-[#3edfa4]/15 border border-[#3edfa4]/30 flex items-center justify-center shrink-0">
+          <i data-lucide="notebook-pen" class="w-5 h-5 text-[#3edfa4]"></i>
+        </div>
+        <div class="min-w-0">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-[#3edfa4]">Shared Notepad</p>
+          <h2 id="notes-summary-title" class="text-[16px] font-bold text-white leading-tight truncate">0 Notes</h2>
+          <p id="notes-summary-sub" class="text-[11px] text-slate-400 font-medium mt-0.5 truncate">Synced live between Marco &amp; Chai</p>
+        </div>
+      </div>
+      <div class="text-right shrink-0">
+        <p class="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Tasks Done</p>
+        <p id="notes-tasks-progress" class="text-[15px] font-bold text-[#3edfa4]">0/0</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search Notes -->
+  <div class="space-y-2">
+    <div class="relative">
+      <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+      <input
+        id="notes-search-input"
+        type="text"
+        enterkeyhint="search"
+        autocomplete="off"
+        oninput="setNotesSearch(this.value)"
+        placeholder="Search notes, checklists, items..."
+        aria-label="Search notes"
+        class="w-full bg-white border border-slate-200 rounded-xl pl-10 pr-9 py-2.5 text-[12px] font-medium text-slate-700 outline-none focus:border-[#006e49] focus:ring-1 focus:ring-[#006e49] placeholder:text-slate-400 shadow-sm"
+      />
+      <button
+        id="notes-search-clear"
+        type="button"
+        onclick="clearNotesSearch()"
+        aria-label="Clear notes search"
+        class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors"
+      >
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <div id="notes-search-meta" class="hidden flex items-center justify-between text-[11px] px-0.5">
+      <span id="notes-search-count" class="font-semibold text-slate-500"></span>
+      <button type="button" onclick="clearNotesSearch()" class="font-bold text-[#006e49] hover:text-[#005a3b]">Clear</button>
+    </div>
+  </div>
+
+  <!-- Filter Pills -->
+  <div id="notes-filter-tabs" class="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+    <button type="button" data-filter="all" onclick="setNotesFilter('all')" class="notes-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm">All (0)</button>
+    <button type="button" data-filter="pinned" onclick="setNotesFilter('pinned')" class="notes-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Pinned</button>
+    <button type="button" data-filter="note" onclick="setNotesFilter('note')" class="notes-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Notes</button>
+    <button type="button" data-filter="checklist" onclick="setNotesFilter('checklist')" class="notes-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold">Checklists</button>
+  </div>
+
+  <!-- Notes List -->
+  <div id="notes-list" class="space-y-3">
+    <!-- Dynamically populated by renderNotesPage() -->
+  </div>
+
+</div>

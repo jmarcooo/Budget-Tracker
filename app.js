@@ -133,6 +133,15 @@ function createInitialState() {
     calendarYear: new Date().getFullYear(),
     calendarMonth: new Date().getMonth(),
     calendarSelectedDate: getTodayDateInputValue(),
+    notes: [],
+    notesFilter: 'all', // 'all' | 'pinned' | 'note' | 'checklist'
+    notesSearch: '',
+    activeEditNoteId: null,
+    activeDeleteNoteId: null,
+    noteModalMode: 'note', // 'note' | 'checklist'
+    noteModalColor: 'white',
+    noteModalPinned: false,
+    noteModalChecklist: [],
     currentPage: 'dashboard',
     trackType: 'expense',
     activeGoalDepositId: null,
@@ -142,7 +151,7 @@ function createInitialState() {
   };
 }
 
-const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v19';
+const APP_SHELL_CACHE_VERSION = 'vault-app-shell-v20';
 
 let state = createInitialState();
 let toastTimer = null;
@@ -299,9 +308,13 @@ function applyRealtimeCollection(name, items) {
     });
   } else if (name === 'activities') {
     state.activities = [...items].sort((a, b) => toTimestampMs(b.date) - toTimestampMs(a.date));
+  } else if (name === 'notes') {
+    state.notes = sortNotesList(items);
   }
 
-  firebaseLoadedCollections.add(name);
+  if (name !== 'notes') {
+    firebaseLoadedCollections.add(name);
+  }
   if (firebaseLoadedCollections.size >= 5) {
     isInitialFirebaseSynced = true;
     updateFirebaseStatusBanner('synced');
@@ -3307,6 +3320,7 @@ function renderCurrentPage() {
   else if (state.currentPage === 'bills') renderBillsPage();
   else if (state.currentPage === 'accounts') renderAccountsPage();
   else if (state.currentPage === 'calendar') renderCalendarPage();
+  else if (state.currentPage === 'notes') renderNotesPage();
 }
 
 function renderDashboardPage() {
@@ -5170,6 +5184,7 @@ const PAGE_TITLES = {
   bills: 'Bills',
   accounts: 'Accounts',
   calendar: 'Calendar',
+  notes: 'Notepad',
 };
 
 function navigateTo(pageName) {
@@ -6364,6 +6379,711 @@ document.addEventListener('keydown', (e) => {
     calcPress(e.key);
   }
 });
+
+// ============================================================================
+// Shared Notepad & Interactive Checklists (Real-Time Firebase Sync)
+// ============================================================================
+
+const NOTE_COLOR_STYLES = {
+  white: {
+    card: 'bg-white border-slate-200/80',
+    swatchRing: 'border-[#006e49] ring-2 ring-[#006e49]/25',
+    swatchIdle: 'border-slate-300',
+  },
+  emerald: {
+    card: 'bg-[#f2fdf7] border-[#b7efd7]',
+    swatchRing: 'border-[#006e49] ring-2 ring-[#006e49]/25',
+    swatchIdle: 'border-emerald-200',
+  },
+  amber: {
+    card: 'bg-[#fffbeb] border-[#fde68a]',
+    swatchRing: 'border-[#b45309] ring-2 ring-amber-400/35',
+    swatchIdle: 'border-amber-200',
+  },
+  sky: {
+    card: 'bg-[#f0f9ff] border-[#bae6fd]',
+    swatchRing: 'border-[#0369a1] ring-2 ring-sky-400/35',
+    swatchIdle: 'border-sky-200',
+  },
+  violet: {
+    card: 'bg-[#f5f3ff] border-[#ddd6fe]',
+    swatchRing: 'border-[#6d28d9] ring-2 ring-violet-400/35',
+    swatchIdle: 'border-violet-200',
+  },
+  rose: {
+    card: 'bg-[#fff1f2] border-[#fecdd3]',
+    swatchRing: 'border-[#be123c] ring-2 ring-rose-400/35',
+    swatchIdle: 'border-rose-200',
+  },
+};
+
+function normalizeNoteItems(rawItems) {
+  if (!Array.isArray(rawItems)) return [];
+  return rawItems
+    .map((item) => {
+      if (typeof item === 'string') {
+        const text = item.trim();
+        return text ? { text, done: false } : null;
+      }
+      if (item && typeof item === 'object') {
+        const text = String(item.text || '').trim();
+        return text ? { text, done: Boolean(item.done) } : null;
+      }
+      return null;
+    })
+    .filter(Boolean);
+}
+
+function sortNotesList(items) {
+  return [...items]
+    .map((n) => ({
+      ...n,
+      type: n.type === 'checklist' ? 'checklist' : 'note',
+      color: NOTE_COLOR_STYLES[n.color] ? n.color : 'white',
+      pinned: Boolean(n.pinned),
+      title: String(n.title || ''),
+      content: String(n.content || ''),
+      items: normalizeNoteItems(n.items),
+    }))
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return toTimestampMs(b.updatedAt || b.createdAt) - toTimestampMs(a.updatedAt || a.createdAt);
+    });
+}
+
+function getNoteById(id) {
+  return state.notes.find((n) => n.id === id) || null;
+}
+
+function matchesNotesSearch(note, query) {
+  const tokens = getSearchTokens(query);
+  if (tokens.length === 0) return true;
+  const authorLabel = note.updatedBy ? getMemberLabel(note.updatedBy) : note.author ? getMemberLabel(note.author) : '';
+  const itemsText = Array.isArray(note.items) ? note.items.map((it) => it.text).join(' ') : '';
+  const haystack = [
+    note.title,
+    note.content,
+    itemsText,
+    note.type,
+    note.pinned ? 'pinned' : '',
+    authorLabel,
+    note.author,
+    note.updatedBy,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return tokens.every((tok) => haystack.includes(tok));
+}
+
+function setNotesFilter(filter) {
+  state.notesFilter = filter || 'all';
+  renderNotesPage();
+}
+
+function setNotesSearch(query) {
+  state.notesSearch = String(query || '');
+  renderNotesPage();
+}
+
+function clearNotesSearch() {
+  state.notesSearch = '';
+  const input = document.getElementById('notes-search-input');
+  if (input) {
+    input.value = '';
+    input.focus();
+  }
+  renderNotesPage();
+}
+
+function renderNotesPage() {
+  const listEl = document.getElementById('notes-list');
+  if (!listEl) return;
+
+  const summaryTitleEl = document.getElementById('notes-summary-title');
+  const summarySubEl = document.getElementById('notes-summary-sub');
+  const tasksProgressEl = document.getElementById('notes-tasks-progress');
+  const searchInput = document.getElementById('notes-search-input');
+  const searchClearBtn = document.getElementById('notes-search-clear');
+  const searchMetaEl = document.getElementById('notes-search-meta');
+  const searchCountEl = document.getElementById('notes-search-count');
+
+  const allNotes = state.notes;
+  const pinnedCount = allNotes.filter((n) => n.pinned).length;
+  const checklistCount = allNotes.filter((n) => n.type === 'checklist').length;
+  let totalTasks = 0;
+  let doneTasks = 0;
+  allNotes.forEach((n) => {
+    if (n.type === 'checklist' && Array.isArray(n.items)) {
+      totalTasks += n.items.length;
+      doneTasks += n.items.filter((i) => i.done).length;
+    }
+  });
+
+  if (summaryTitleEl) {
+    summaryTitleEl.textContent = `${allNotes.length} Note${allNotes.length === 1 ? '' : 's'}`;
+  }
+  if (summarySubEl) {
+    summarySubEl.textContent =
+      allNotes.length > 0
+        ? `${pinnedCount} pinned • ${checklistCount} checklist${checklistCount === 1 ? '' : 's'} • Synced live`
+        : 'Synced live between Marco & Chai';
+  }
+  if (tasksProgressEl) {
+    tasksProgressEl.textContent = `${doneTasks}/${totalTasks}`;
+  }
+
+  const rawQuery = String(state.notesSearch || '');
+  const trimmedQuery = rawQuery.trim();
+  const isSearching = trimmedQuery.length > 0;
+
+  if (searchInput && searchInput.value !== rawQuery) {
+    searchInput.value = rawQuery;
+  }
+  if (searchClearBtn) {
+    searchClearBtn.classList.toggle('hidden', !isSearching);
+  }
+
+  document.querySelectorAll('.notes-filter-btn').forEach((btn) => {
+    const f = btn.dataset.filter;
+    if (f === 'all') btn.textContent = `All (${allNotes.length})`;
+    const isActive = f === state.notesFilter;
+    btn.className = isActive
+      ? 'notes-filter-btn whitespace-nowrap bg-[#006e49] text-white px-4 py-1.5 rounded-full text-[11px] font-bold shadow-sm'
+      : 'notes-filter-btn whitespace-nowrap bg-[#eff2f9] text-slate-600 px-4 py-1.5 rounded-full text-[11px] font-semibold';
+  });
+
+  const filtered = allNotes.filter((n) => {
+    const matchesTab =
+      state.notesFilter === 'all'
+        ? true
+        : state.notesFilter === 'pinned'
+        ? n.pinned
+        : n.type === state.notesFilter;
+    const matchesQuery = !isSearching || matchesNotesSearch(n, trimmedQuery);
+    return matchesTab && matchesQuery;
+  });
+
+  if (searchMetaEl) {
+    searchMetaEl.classList.toggle('hidden', !isSearching);
+  }
+  if (searchCountEl && isSearching) {
+    searchCountEl.textContent = `${filtered.length} match${filtered.length === 1 ? '' : 'es'} for "${trimmedQuery}"`;
+  }
+
+  if (filtered.length === 0) {
+    if (isSearching || state.notesFilter !== 'all') {
+      listEl.innerHTML = `
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
+          <div class="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
+            <i data-lucide="search-x" class="w-6 h-6 text-slate-400"></i>
+          </div>
+          <h3 class="font-bold text-[15px] text-slate-800">No matching notes</h3>
+          <p class="text-[12px] text-slate-500 mt-1 mb-4">${
+            isSearching
+              ? `No notes matched "${escapeHtml(trimmedQuery)}".`
+              : 'No notes in this filter yet.'
+          }</p>
+          <button type="button" onclick="${isSearching ? 'clearNotesSearch()' : "setNotesFilter('all')"}" class="bg-[#eef3fb] hover:bg-[#dfe8f7] text-[#1c3f60] text-[12px] font-bold px-4 py-2 rounded-xl transition-colors">
+            ${isSearching ? 'Clear Search' : 'Show All Notes'}
+          </button>
+        </div>
+      `;
+    } else {
+      listEl.innerHTML = `
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
+          <div class="w-12 h-12 bg-[#fef3c7] rounded-2xl flex items-center justify-center mx-auto mb-3">
+            <i data-lucide="notebook-pen" class="w-6 h-6 text-[#b45309]"></i>
+          </div>
+          <h3 class="font-bold text-[15px] text-slate-800">Your shared notepad is empty</h3>
+          <p class="text-[12px] text-slate-500 mt-1 mb-4">Jot down grocery lists, travel packing, or household reminders — synced live for Marco &amp; Chai.</p>
+          <div class="flex items-center justify-center gap-2">
+            <button type="button" onclick="openNoteModal(null, 'note')" class="bg-[#006e49] hover:bg-[#005a3b] text-white text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+              <i data-lucide="plus" class="w-4 h-4"></i> New Note
+            </button>
+            <button type="button" onclick="openNoteModal(null, 'checklist')" class="bg-[#e0faee] hover:bg-[#ccf5e2] text-[#006e49] text-[12px] font-bold px-4 py-2.5 rounded-xl inline-flex items-center gap-1.5 transition-colors">
+              <i data-lucide="list-checks" class="w-4 h-4"></i> New Checklist
+            </button>
+          </div>
+        </div>
+      `;
+    }
+    refreshIcons();
+    return;
+  }
+
+  listEl.innerHTML = filtered
+    .map((note) => {
+      const style = NOTE_COLOR_STYLES[note.color] || NOTE_COLOR_STYLES.white;
+      const isChecklist = note.type === 'checklist';
+      const items = Array.isArray(note.items) ? note.items : [];
+      const doneCount = items.filter((it) => it.done).length;
+      const authorKey = note.updatedBy || note.author || 'marco';
+      const authorLabel = getMemberLabel(authorKey);
+      const updatedTime = formatTimestamp(note.updatedAt || note.createdAt || new Date());
+      const displayTitle = note.title || (isChecklist ? 'Untitled Checklist' : 'Untitled Note');
+
+      let bodyHtml = '';
+      if (isChecklist) {
+        if (items.length === 0) {
+          bodyHtml = `<p class="text-[12px] text-slate-400 italic">No checklist items yet.</p>`;
+        } else {
+          bodyHtml = `
+            <div class="space-y-1.5">
+              ${items
+                .map(
+                  (it, idx) => `
+                  <button
+                    type="button"
+                    onclick="toggleNoteChecklistItem('${escapeHtml(note.id)}', ${idx})"
+                    class="w-full flex items-start gap-2.5 text-left py-1 px-1.5 -mx-1.5 rounded-lg hover:bg-black/[0.03] active:bg-black/[0.05] transition-colors"
+                  >
+                    <span class="mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                      it.done
+                        ? 'bg-[#00895c] border-[#00895c] text-white'
+                        : 'bg-white border-slate-300 text-transparent'
+                    }">
+                      <i data-lucide="check" class="w-3 h-3 stroke-[3]"></i>
+                    </span>
+                    <span class="text-[12.5px] leading-snug break-words flex-1 ${
+                      it.done ? 'line-through text-slate-400 font-medium' : 'text-slate-700 font-medium'
+                    }">${escapeHtml(it.text)}</span>
+                  </button>
+                `
+                )
+                .join('')}
+            </div>
+          `;
+        }
+      } else {
+        bodyHtml = note.content
+          ? `<p class="text-[12.5px] text-slate-700 leading-relaxed whitespace-pre-line break-words">${escapeHtml(note.content)}</p>`
+          : `<p class="text-[12px] text-slate-400 italic">Empty note</p>`;
+      }
+
+      const badgeHtml = isChecklist
+        ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+            items.length > 0 && doneCount === items.length
+              ? 'bg-[#e0faee] text-[#006e49]'
+              : 'bg-slate-900/5 text-slate-600'
+          }"><i data-lucide="list-checks" class="w-3 h-3"></i> ${doneCount}/${items.length}</span>`
+        : '';
+
+      const pinBadgeHtml = note.pinned
+        ? `<span class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-100/90 text-[#b45309] text-[10px] font-bold"><i data-lucide="pin" class="w-2.5 h-2.5"></i> Pinned</span>`
+        : '';
+
+      return `
+        <div class="${style.card} rounded-2xl p-4 shadow-sm border transition-all" data-note-id="${escapeHtml(note.id)}">
+          <div class="flex items-start justify-between gap-2 mb-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
+                ${pinBadgeHtml}
+                ${badgeHtml}
+              </div>
+              <h3 class="text-[14.5px] font-bold text-slate-800 leading-snug break-words">${escapeHtml(displayTitle)}</h3>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onclick="toggleNotePin('${escapeHtml(note.id)}')"
+                title="${note.pinned ? 'Unpin note' : 'Pin note'}"
+                aria-label="${note.pinned ? 'Unpin note' : 'Pin note'}"
+                class="w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
+                  note.pinned
+                    ? 'bg-amber-100 text-[#b45309]'
+                    : 'text-slate-400 hover:bg-black/5 hover:text-slate-700'
+                }"
+              >
+                <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+              </button>
+              <button
+                type="button"
+                onclick="openNoteModal('${escapeHtml(note.id)}')"
+                title="Edit note"
+                aria-label="Edit note"
+                class="w-7 h-7 rounded-lg text-slate-400 hover:bg-black/5 hover:text-[#006e49] flex items-center justify-center transition-colors"
+              >
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              </button>
+              <button
+                type="button"
+                onclick="openDeleteNoteConfirmModal('${escapeHtml(note.id)}')"
+                title="Delete note"
+                aria-label="Delete note"
+                class="w-7 h-7 rounded-lg text-slate-400 hover:bg-[#fbe7e6] hover:text-[#c93b32] flex items-center justify-center transition-colors"
+              >
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-2">
+            ${bodyHtml}
+          </div>
+
+          <div class="mt-3 pt-2.5 border-t border-black/[0.06] flex items-center justify-between gap-2 text-[10.5px] text-slate-500 font-semibold">
+            <span class="inline-flex items-center gap-1.5 truncate">
+              ${renderMemberAvatar(authorKey === 'chai' ? 'chai' : 'marco', 'w-4 h-4 rounded-full text-[8.5px]')}
+              <span>${escapeHtml(authorLabel)}</span>
+            </span>
+            <span class="shrink-0">${escapeHtml(updatedTime)}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  refreshIcons();
+}
+
+function openNoteModal(noteId = null, defaultMode = 'note') {
+  const existing = noteId ? getNoteById(noteId) : null;
+  state.activeEditNoteId = existing ? existing.id : null;
+  state.noteModalMode = existing ? existing.type : defaultMode === 'checklist' ? 'checklist' : 'note';
+  state.noteModalColor = existing ? existing.color : 'white';
+  state.noteModalPinned = existing ? Boolean(existing.pinned) : false;
+  state.noteModalChecklist = existing
+    ? normalizeNoteItems(existing.items).map((it) => ({ ...it }))
+    : [];
+
+  const titleHeading = document.getElementById('note-modal-title');
+  const titleInput = document.getElementById('note-title-input');
+  const bodyInput = document.getElementById('note-body-input');
+  const newItemInput = document.getElementById('note-checklist-new-input');
+  const submitBtn = document.getElementById('note-submit-btn');
+
+  if (titleHeading) {
+    titleHeading.textContent = existing
+      ? 'Edit Note'
+      : state.noteModalMode === 'checklist'
+      ? 'New Checklist'
+      : 'New Note';
+  }
+  if (titleInput) titleInput.value = existing ? existing.title : '';
+  if (bodyInput) bodyInput.value = existing ? existing.content : '';
+  if (newItemInput) newItemInput.value = '';
+  if (submitBtn) submitBtn.textContent = existing ? 'Save Changes' : 'Save Note';
+
+  showFormError('note-form-error', '');
+  syncNoteModalUi();
+  openSheet('note-modal', 'note-modal-backdrop');
+  refreshIcons();
+
+  setTimeout(() => {
+    if (titleInput && !existing) titleInput.focus();
+  }, 150);
+}
+
+function closeNoteModal() {
+  state.activeEditNoteId = null;
+  closeSheet('note-modal', 'note-modal-backdrop');
+}
+
+function setNoteModalMode(mode) {
+  const nextMode = mode === 'checklist' ? 'checklist' : 'note';
+  if (state.noteModalMode === nextMode) return;
+
+  const bodyInput = document.getElementById('note-body-input');
+  if (nextMode === 'checklist' && state.noteModalChecklist.length === 0 && bodyInput && bodyInput.value.trim()) {
+    // Convert non-empty lines into checklist items for convenience
+    state.noteModalChecklist = bodyInput.value
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[-*•\[\]\sxX]+/, '').trim())
+      .filter(Boolean)
+      .map((text) => ({ text, done: false }));
+  } else if (nextMode === 'note' && bodyInput && !bodyInput.value.trim() && state.noteModalChecklist.length > 0) {
+    // Convert checklist items into plain lines
+    bodyInput.value = state.noteModalChecklist.map((it) => it.text).join('\n');
+  }
+
+  state.noteModalMode = nextMode;
+  const titleHeading = document.getElementById('note-modal-title');
+  if (titleHeading && !state.activeEditNoteId) {
+    titleHeading.textContent = nextMode === 'checklist' ? 'New Checklist' : 'New Note';
+  }
+  syncNoteModalUi();
+}
+
+function setNoteModalColor(color) {
+  state.noteModalColor = NOTE_COLOR_STYLES[color] ? color : 'white';
+  syncNoteModalUi();
+}
+
+function toggleNoteModalPin() {
+  state.noteModalPinned = !state.noteModalPinned;
+  syncNoteModalUi();
+}
+
+function syncNoteModalUi() {
+  const modeNoteBtn = document.getElementById('note-mode-note');
+  const modeChecklistBtn = document.getElementById('note-mode-checklist');
+  const bodyWrap = document.getElementById('note-body-wrap');
+  const checklistWrap = document.getElementById('note-checklist-wrap');
+  const pinToggle = document.getElementById('note-pin-toggle');
+  const pinLabel = document.getElementById('note-pin-label');
+
+  const isChecklist = state.noteModalMode === 'checklist';
+
+  if (modeNoteBtn && modeChecklistBtn) {
+    modeNoteBtn.className = !isChecklist
+      ? 'flex-1 py-2 text-[11.5px] font-bold rounded-lg bg-white text-[#006e49] shadow-sm inline-flex items-center justify-center gap-1.5 transition-all'
+      : 'flex-1 py-2 text-[11.5px] font-semibold rounded-lg text-slate-500 inline-flex items-center justify-center gap-1.5 transition-all';
+    modeChecklistBtn.className = isChecklist
+      ? 'flex-1 py-2 text-[11.5px] font-bold rounded-lg bg-white text-[#006e49] shadow-sm inline-flex items-center justify-center gap-1.5 transition-all'
+      : 'flex-1 py-2 text-[11.5px] font-semibold rounded-lg text-slate-500 inline-flex items-center justify-center gap-1.5 transition-all';
+  }
+
+  if (bodyWrap) bodyWrap.classList.toggle('hidden', isChecklist);
+  if (checklistWrap) checklistWrap.classList.toggle('hidden', !isChecklist);
+
+  if (pinToggle) {
+    pinToggle.className = state.noteModalPinned
+      ? 'h-7 px-2.5 rounded-full bg-amber-100 text-[#b45309] text-[11px] font-bold inline-flex items-center gap-1 transition-colors'
+      : 'h-7 px-2.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-bold inline-flex items-center gap-1 transition-colors';
+  }
+  if (pinLabel) {
+    pinLabel.textContent = state.noteModalPinned ? 'Pinned' : 'Pin';
+  }
+
+  document.querySelectorAll('#note-color-picker .note-color-swatch').forEach((btn) => {
+    const c = btn.dataset.noteColor;
+    const style = NOTE_COLOR_STYLES[c] || NOTE_COLOR_STYLES.white;
+    const bgMap = {
+      white: 'bg-white',
+      emerald: 'bg-[#e0faee]',
+      amber: 'bg-[#fef3c7]',
+      sky: 'bg-[#e0f2fe]',
+      violet: 'bg-[#ede9fe]',
+      rose: 'bg-[#ffe4e6]',
+    };
+    const isSelected = c === state.noteModalColor;
+    btn.className = `note-color-swatch w-7 h-7 rounded-full ${bgMap[c] || 'bg-white'} border-2 ${
+      isSelected ? style.swatchRing : style.swatchIdle
+    } transition-all`;
+  });
+
+  if (isChecklist) {
+    renderNoteModalChecklist();
+  }
+}
+
+function renderNoteModalChecklist() {
+  const listEl = document.getElementById('note-checklist-items');
+  const countEl = document.getElementById('note-checklist-count');
+  if (!listEl) return;
+
+  const items = state.noteModalChecklist;
+  if (countEl) {
+    const done = items.filter((i) => i.done).length;
+    countEl.textContent = items.length > 0 ? `${done}/${items.length} done` : '0 items';
+  }
+
+  if (items.length === 0) {
+    listEl.innerHTML = `<p class="text-[11.5px] text-slate-400 text-center py-3 bg-slate-50 rounded-xl border border-dashed border-slate-200">Add your first item below.</p>`;
+    return;
+  }
+
+  listEl.innerHTML = items
+    .map(
+      (it, idx) => `
+      <div class="flex items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-1.5">
+        <button
+          type="button"
+          onclick="toggleNoteModalChecklistItem(${idx})"
+          aria-label="Toggle item"
+          class="w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+            it.done ? 'bg-[#00895c] border-[#00895c] text-white' : 'bg-white border-slate-300 text-transparent'
+          }"
+        >
+          <i data-lucide="check" class="w-3 h-3 stroke-[3]"></i>
+        </button>
+        <input
+          type="text"
+          value="${escapeHtml(it.text)}"
+          oninput="updateNoteModalChecklistItemText(${idx}, this.value)"
+          class="flex-1 bg-transparent text-[12px] font-medium outline-none ${
+            it.done ? 'line-through text-slate-400' : 'text-slate-700'
+          }"
+        />
+        <button
+          type="button"
+          onclick="removeNoteModalChecklistItem(${idx})"
+          aria-label="Remove item"
+          class="w-6 h-6 rounded-lg text-slate-400 hover:text-[#c93b32] hover:bg-[#fbe7e6] flex items-center justify-center shrink-0 transition-colors"
+        >
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    `
+    )
+    .join('');
+
+  refreshIcons();
+}
+
+function addNoteChecklistItem() {
+  const input = document.getElementById('note-checklist-new-input');
+  if (!input) return;
+  const text = input.value.trim();
+  if (!text) return;
+
+  state.noteModalChecklist.push({ text, done: false });
+  input.value = '';
+  renderNoteModalChecklist();
+  input.focus();
+}
+
+function toggleNoteModalChecklistItem(idx) {
+  if (!state.noteModalChecklist[idx]) return;
+  state.noteModalChecklist[idx].done = !state.noteModalChecklist[idx].done;
+  renderNoteModalChecklist();
+}
+
+function updateNoteModalChecklistItemText(idx, value) {
+  if (!state.noteModalChecklist[idx]) return;
+  state.noteModalChecklist[idx].text = String(value || '');
+}
+
+function removeNoteModalChecklistItem(idx) {
+  state.noteModalChecklist.splice(idx, 1);
+  renderNoteModalChecklist();
+}
+
+async function handleSaveNote() {
+  if (activeSubmitLocks.has('save-note')) return;
+
+  const titleInput = document.getElementById('note-title-input');
+  const bodyInput = document.getElementById('note-body-input');
+  const pendingItemInput = document.getElementById('note-checklist-new-input');
+
+  const title = (titleInput?.value || '').trim();
+  const isChecklist = state.noteModalMode === 'checklist';
+  const content = isChecklist ? '' : (bodyInput?.value || '').trim();
+
+  let checklistItems = [];
+  if (isChecklist) {
+    const pendingText = (pendingItemInput?.value || '').trim();
+    const combined = [...state.noteModalChecklist];
+    if (pendingText) {
+      combined.push({ text: pendingText, done: false });
+    }
+    checklistItems = normalizeNoteItems(combined);
+  }
+
+  if (!title && !content && checklistItems.length === 0) {
+    showFormError('note-form-error', isChecklist ? 'Add a title or at least one checklist item.' : 'Please add a title or note content.');
+    return;
+  }
+
+  showFormError('note-form-error', '');
+
+  return runWithSubmitLock('save-note', '#note-submit-btn', 'Saving note...', async () => {
+    const fb = window.VaultFirebase;
+    const prefix = fb?.NOTE_DOC_PREFIX || '__vault_note__';
+    const existing = state.activeEditNoteId ? getNoteById(state.activeEditNoteId) : null;
+    const noteId = existing ? existing.id : `${prefix}${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const now = new Date();
+    const currentUser = state.activeUser || 'marco';
+
+    const noteDoc = {
+      id: noteId,
+      isNoteDoc: true,
+      type: isChecklist ? 'checklist' : 'note',
+      title: title || (isChecklist ? 'Untitled Checklist' : 'Untitled Note'),
+      content,
+      items: checklistItems,
+      color: state.noteModalColor || 'white',
+      pinned: Boolean(state.noteModalPinned),
+      author: existing?.author || currentUser,
+      updatedBy: currentUser,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+
+    const ok = await commitFirestoreOps(
+      [{ type: 'set', collection: 'activities', id: noteId, data: noteDoc }],
+      'note-form-error'
+    );
+    if (!ok) return;
+
+    closeNoteModal();
+    showToast(existing ? 'Note updated' : isChecklist ? 'Checklist saved' : 'Note saved');
+  });
+}
+
+async function toggleNotePin(noteId) {
+  const note = getNoteById(noteId);
+  if (!note) return;
+
+  const nextPinned = !note.pinned;
+  const ok = await commitFirestoreOps([
+    {
+      type: 'update',
+      collection: 'activities',
+      id: note.id,
+      data: {
+        pinned: nextPinned,
+        updatedBy: state.activeUser || 'marco',
+        updatedAt: new Date(),
+      },
+    },
+  ]);
+  if (ok) {
+    showToast(nextPinned ? 'Note pinned to top' : 'Note unpinned');
+  }
+}
+
+async function toggleNoteChecklistItem(noteId, itemIndex) {
+  const note = getNoteById(noteId);
+  if (!note || note.type !== 'checklist' || !Array.isArray(note.items) || !note.items[itemIndex]) return;
+
+  const updatedItems = note.items.map((it, idx) =>
+    idx === itemIndex ? { text: it.text, done: !it.done } : { text: it.text, done: Boolean(it.done) }
+  );
+
+  await commitFirestoreOps([
+    {
+      type: 'update',
+      collection: 'activities',
+      id: note.id,
+      data: {
+        items: updatedItems,
+        updatedBy: state.activeUser || 'marco',
+        updatedAt: new Date(),
+      },
+    },
+  ]);
+}
+
+function openDeleteNoteConfirmModal(noteId) {
+  const note = getNoteById(noteId);
+  if (!note) return;
+  state.activeDeleteNoteId = note.id;
+  const titleEl = document.getElementById('confirm-delete-note-title');
+  if (titleEl) {
+    titleEl.textContent = note.title || (note.type === 'checklist' ? 'Untitled Checklist' : 'Untitled Note');
+  }
+  openSheet('confirm-delete-note-modal', 'confirm-delete-note-backdrop');
+  refreshIcons();
+}
+
+function closeDeleteNoteConfirmModal() {
+  state.activeDeleteNoteId = null;
+  closeSheet('confirm-delete-note-modal', 'confirm-delete-note-backdrop');
+}
+
+async function confirmDeleteNote() {
+  const noteId = state.activeDeleteNoteId;
+  if (!noteId) return;
+
+  return runWithSubmitLock('delete-note', '#confirm-delete-note-btn', 'Deleting...', async () => {
+    const ok = await commitFirestoreOps([{ type: 'delete', collection: 'activities', id: noteId }]);
+    if (!ok) return;
+    closeDeleteNoteConfirmModal();
+    showToast('Note deleted');
+  });
+}
 
 // ============================================================================
 // Boot

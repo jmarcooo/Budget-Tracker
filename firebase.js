@@ -32,7 +32,12 @@ const firebaseConfig = {
 
 const COLLECTIONS = ['accounts', 'transactions', 'goals', 'bills', 'activities'];
 const PIN_DOC_ID = '__vault_pin__';
+const NOTE_DOC_PREFIX = '__vault_note__';
 const BATCH_LIMIT = 450;
+
+function isNoteDocItem(item) {
+  return Boolean(item && (item.isNoteDoc === true || (typeof item.id === 'string' && item.id.startsWith(NOTE_DOC_PREFIX))));
+}
 
 const app = initializeApp(firebaseConfig);
 
@@ -79,7 +84,7 @@ function normalizeDocData(docSnap) {
     if (val && typeof val.toDate === 'function') {
       normalized[key] = val.toDate();
     } else if (
-      (key === 'date' || key === 'createdAt' || key === 'paidAt') &&
+      (key === 'date' || key === 'createdAt' || key === 'updatedAt' || key === 'paidAt') &&
       typeof val === 'string' &&
       val.length > 0
     ) {
@@ -110,10 +115,10 @@ function subscribeAll({ onCollection, onPinHash, onError }) {
         if (name === 'activities') {
           const pinDoc = items.find((d) => d.id === PIN_DOC_ID);
           if (onPinHash) onPinHash(pinDoc?.pinHash || null);
-          onCollection(
-            name,
-            items.filter((d) => d.id !== PIN_DOC_ID)
-          );
+          const noteItems = items.filter((d) => d.id !== PIN_DOC_ID && isNoteDocItem(d));
+          const activityItems = items.filter((d) => d.id !== PIN_DOC_ID && !isNoteDocItem(d));
+          onCollection('notes', noteItems);
+          onCollection(name, activityItems);
         } else {
           onCollection(name, items);
         }
@@ -193,7 +198,8 @@ async function refreshFromServer() {
       if (name === 'activities') {
         const pinDoc = items.find((d) => d.id === PIN_DOC_ID);
         pinHash = pinDoc?.pinHash || null;
-        results[name] = items.filter((d) => d.id !== PIN_DOC_ID);
+        results.notes = items.filter((d) => d.id !== PIN_DOC_ID && isNoteDocItem(d));
+        results[name] = items.filter((d) => d.id !== PIN_DOC_ID && !isNoteDocItem(d));
       } else {
         results[name] = items;
       }
@@ -211,6 +217,7 @@ window.VaultFirebase = {
   },
   collections: COLLECTIONS,
   PIN_DOC_ID,
+  NOTE_DOC_PREFIX,
   increment,
   subscribeAll,
   refreshFromServer,
